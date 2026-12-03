@@ -1,5 +1,8 @@
+
 package com.hrms.task.application;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -18,52 +21,139 @@ import java.util.UUID;
 @Service
 public class FileStorageService {
 
-    private static final Set<String> ALLOWED =
-            Set.of("pdf", "png", "jpg", "jpeg", "doc", "docx", "xls", "xlsx", "txt", "zip");
+    private static final Logger log =
+            LoggerFactory.getLogger(FileStorageService.class);
+
+    private static final Set<String> ALLOWED = Set.of(
+            "pdf", "png", "jpg", "jpeg",
+            "doc", "docx", "xls", "xlsx", "txt", "zip"
+    );
+
     private static final long MAX_BYTES = 10L * 1024 * 1024;
 
     private final Path root;
 
-    public FileStorageService(@Value("${upload.dir}") String uploadDir) {   // same property your other modules use
-        this.root = Paths.get(uploadDir, "task-proofs").toAbsolutePath().normalize();
+    public FileStorageService(@Value("${upload.dir}") String uploadDir) {
+        this.root = Paths.get(uploadDir, "task-proofs")
+                .toAbsolutePath()
+                .normalize();
+
+        try {
+            Files.createDirectories(this.root);
+            log.info("Task proof storage directory: {}", this.root);
+        } catch (IOException e) {
+            log.error("Could not create task proof directory: {}", this.root, e);
+            throw new IllegalStateException(
+                    "Unable to initialize task proof storage", e
+            );
+        }
     }
 
     public record StoredFile(String originalName, String path) {}
 
     public StoredFile store(MultipartFile file, Long taskId) {
+
+        if (file == null || file.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Uploaded file is empty"
+            );
+        }
+
         String original = StringUtils.cleanPath(
-                file.getOriginalFilename() == null ? "proof" : file.getOriginalFilename());
-        if (original.contains("..")) throw bad("Invalid file name");
+                file.getOriginalFilename() == null
+                        ? "proof"
+                        : file.getOriginalFilename()
+        );
+
+        if (original.contains("..")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Invalid file name"
+            );
+        }
 
         String ext = original.contains(".")
-                ? original.substring(original.lastIndexOf('.') + 1).toLowerCase() : "";
-        if (!ALLOWED.contains(ext)) throw bad("File type not allowed. Allowed: " + ALLOWED);
-        if (file.getSize() > MAX_BYTES) throw bad("File too large (max 10 MB)");
+                ? original.substring(original.lastIndexOf('.') + 1).toLowerCase()
+                : "";
+
+        if (!ALLOWED.contains(ext)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "File type not allowed. Allowed: " + ALLOWED
+            );
+        }
+
+        if (file.getSize() > MAX_BYTES) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "File too large (max 10 MB)"
+            );
+        }
 
         try {
-            Path dir = root.resolve(String.valueOf(taskId));
+            Path dir = root.resolve(String.valueOf(taskId)).normalize();
+
+            if (!dir.startsWith(root)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "Invalid task directory"
+                );
+            }
+
             Files.createDirectories(dir);
+
             String stored = UUID.randomUUID() + "." + ext;
-            Files.copy(file.getInputStream(), dir.resolve(stored), StandardCopyOption.REPLACE_EXISTING);
+            Path destination = dir.resolve(stored);
+
+            Files.copy(
+                    file.getInputStream(),
+                    destination,
+                    StandardCopyOption.REPLACE_EXISTING
+            );
+
+            log.info("Task proof stored successfully: {}", destination);
+
             return new StoredFile(original, taskId + "/" + stored);
+
         } catch (IOException e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not store proof file");
+            log.error("Failed to store proof file for task ID: {}", taskId, e);
+
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Could not store proof file: " + e.getMessage(),
+                    e
+            );
         }
     }
 
     public Resource load(String relativePath) {
+
         Path p = root.resolve(relativePath).normalize();
-        if (!p.startsWith(root)) throw bad("Invalid path");
+
+        if (!p.startsWith(root)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Invalid path"
+            );
+        }
+
         try {
-            Resource r = new UrlResource(p.toUri());
-            if (!r.exists()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Proof file not found");
-            return r;
+            Resource resource = new UrlResource(p.toUri());
+
+            if (!resource.exists() || !resource.isReadable()) {
+                throw new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Proof file not found"
+                );
+            }
+
+            return resource;
+
         } catch (MalformedURLException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Proof file not found");
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Proof file not found", e
+            );
         }
     }
 
-    private ResponseStatusException bad(String m) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, m);
+    private ResponseStatusException bad(String message) {
+        return new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, message
+        );
     }
 }
