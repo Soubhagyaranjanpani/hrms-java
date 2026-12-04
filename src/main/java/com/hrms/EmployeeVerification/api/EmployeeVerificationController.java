@@ -44,17 +44,12 @@ public class EmployeeVerificationController {
     }
 
     @GetMapping("/pending-count")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HR')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ROLE_HR','ADMIN','HR','Admin','Hr','ROLE_Admin','ROLE_Hr')")
     public ResponseEntity<?> pendingCount() {
-
         long count = verificationRepo
-                .countByStatusAndIsDeletedFalse(
-                        VerificationStatus.PENDING_VERIFICATION);
-
-        return ResponseEntity.ok(
-                Map.of("pendingCount", count));
+                .countByStatusAndIsDeletedFalse(VerificationStatus.PENDING_VERIFICATION);
+        return ResponseEntity.ok(Map.of("pendingCount", count));
     }
-
     @PutMapping("/review/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'HR')")
     public ResponseEntity<?> review(
