@@ -1,5 +1,8 @@
 package com.hrms.employee.domain;
 
+import com.hrms.employee.dto.ExperienceDto;
+import com.hrms.employee.dto.NomineeDto;
+import com.hrms.employee.dto.QualificationDto;
 import com.hrms.master.domain.Branch;
 import com.hrms.master.domain.Department;
 import com.hrms.master.domain.Designation;
@@ -13,6 +16,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -76,7 +80,7 @@ public class Employee implements UserDetails {
     @JoinColumn(name = "grade_id")
     private EmployeeGrade grade;
 
-    @ManyToOne(fetch=FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "designation_id")
     private Designation designation;
 
@@ -88,7 +92,7 @@ public class Employee implements UserDetails {
     private Boolean isActive = true;
     private Boolean isDeleted = false;
 
-    // ✅ is_retirement: false = Active (default), true = Retired
+    // is_retirement: false = Active (default), true = Retired
     @Column(name = "is_retirement", nullable = false)
     private Boolean isRetirement = false;
 
@@ -114,14 +118,19 @@ public class Employee implements UserDetails {
     @Column(name = "pan", length = 10)
     private String pan;
 
+    @Column(name = "service_book_no")
+    private String serviceBookNo;
 
-    // add inside Employee.java, alongside existing fields
-
+    // ── Family details ──
     @Column(name = "married_status", length = 10)
     private String marriedStatus; // "YES" / "NO"
 
     @Column(name = "children_count")
     private Integer childrenCount;
+
+    @Convert(converter = JsonListConverters.StringList.class)
+    @Column(name = "children_names", columnDefinition = "TEXT")
+    private List<String> childrenNames = new ArrayList<>();
 
     @Column(name = "father_name", length = 100)
     private String fatherName;
@@ -129,6 +138,18 @@ public class Employee implements UserDetails {
     @Column(name = "mother_name", length = 100)
     private String motherName;
 
+    // ── Qualification / Experience / Nominee (JSON array, employees table ke andar) ──
+    @Convert(converter = JsonListConverters.QualificationList.class)
+    @Column(name = "qualifications", columnDefinition = "TEXT")
+    private List<QualificationDto> qualifications = new ArrayList<>();
+
+    @Convert(converter = JsonListConverters.ExperienceList.class)
+    @Column(name = "experiences", columnDefinition = "TEXT")
+    private List<ExperienceDto> experiences = new ArrayList<>();
+
+    @Convert(converter = JsonListConverters.NomineeList.class)
+    @Column(name = "nominees", columnDefinition = "TEXT")
+    private List<NomineeDto> nominees = new ArrayList<>();
 
     @PrePersist
     public void prePersist() {
@@ -136,7 +157,7 @@ public class Employee implements UserDetails {
         this.isActive = true;
         this.isDeleted = false;
         if (this.isRetirement == null) {
-            this.isRetirement= false;
+            this.isRetirement = false;
         }
     }
 
