@@ -38,7 +38,7 @@ public class ShiftController {
      * Create or save a shift category into PostgreSQL shift_master.
      */
     @PostMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
     public ApiResponse<ShiftResponse> createShift(@RequestBody ShiftMaster req) {
         return ResponseUtils.createSuccessResponse(
                 shiftPolicyService.saveShift(req),
@@ -50,7 +50,7 @@ public class ShiftController {
      * Update an existing shift category in PostgreSQL shift_master.
      */
     @PutMapping("/{id}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
     public ApiResponse<ShiftResponse> updateShift(@PathVariable Long id, @RequestBody ShiftMaster req) {
         return ResponseUtils.createSuccessResponse(
                 shiftPolicyService.updateShift(id, req),
@@ -62,7 +62,7 @@ public class ShiftController {
      * Delete/deactivate a shift category from PostgreSQL shift_master.
      */
     @DeleteMapping("/{id}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
     public ApiResponse<String> deleteShift(@PathVariable Long id) {
         shiftPolicyService.deleteShift(id);
         return ResponseUtils.createSuccessResponse(
@@ -100,7 +100,7 @@ public class ShiftController {
      * Strictly restricted to HR and Admin roles.
      */
     @PostMapping("/settings")
-    @PreAuthorize("hasRole('HR') or hasRole('Admin') or hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
     public ApiResponse<ShiftPolicySettingsDTO> updateShiftSettings(@RequestBody ShiftPolicySettingsDTO dto) {
         return ResponseUtils.createSuccessResponse(
                 shiftPolicyService.updateShiftSettings(dto),
@@ -115,7 +115,7 @@ public class ShiftController {
     @GetMapping("/my-shift")
     @PreAuthorize("isAuthenticated()")
     public ApiResponse<ShiftResponse> getMyShift(
-            @RequestParam(required = false, defaultValue = "GS") String shiftCode,
+            @RequestParam(required = false) String shiftCode,
             Principal principal) {
         String username = principal != null ? principal.getName() : null;
         return ResponseUtils.createSuccessResponse(

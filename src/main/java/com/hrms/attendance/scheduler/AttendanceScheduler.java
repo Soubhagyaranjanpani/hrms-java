@@ -18,12 +18,20 @@ public class AttendanceScheduler {
     @Scheduled(cron = "${attendance.absent.cron}")
     public void markAbsentJob() {
         log.info("Running markAbsentJob...");
-        markAbsentUseCase.execute();
+        try {
+            markAbsentUseCase.execute();
+        } catch (Exception ex) {
+            log.error("markAbsentJob failed: {}", ex.getMessage(), ex);
+        }
     }
 
     @Scheduled(cron = "${attendance.close.cron}")
     public void closeDayJob() {
         log.info("Running closeDayJob...");
-        closeAttendanceDayUseCase.execute();
+        try {
+            closeAttendanceDayUseCase.execute();
+        } catch (Exception ex) {
+            log.error("closeDayJob failed: {}", ex.getMessage(), ex);
+        }
     }
 }

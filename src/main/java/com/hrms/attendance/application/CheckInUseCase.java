@@ -3,149 +3,166 @@ package com.hrms.attendance.application;
 import com.hrms.attendance.domain.Attendance;
 import com.hrms.attendance.domain.AttendancePolicy;
 import com.hrms.attendance.domain.AttendanceStatus;
-import com.hrms.attendance.domain.ShiftType;
+import com.hrms.attendance.engine.AttendancePolicyEngine;
 import com.hrms.attendance.infrastructure.AttendanceRepository;
-import com.hrms.attendance.infrastructure.AttendancePolicyRepository;
 import com.hrms.common.dto.response.ApiResponse;
 import com.hrms.employee.domain.Employee;
 import com.hrms.employee.infrastructure.EmployeeRepository;
+import com.hrms.leave.domain.Leave;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class CheckInUseCase {
+
+    private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
 
     private final AttendanceRepository attendanceRepo;
     private final EmployeeRepository empRepo;
-    private final AttendancePolicyRepository policyRepo;
+    private final AttendancePolicyService policyService;
     private final ShiftPolicyService shiftPolicyService;
+    private final AttendancePolicyEngine policyEngine;
+    private final AttendanceCalendarSupport calendarSupport;
 
-    // Backward-compatible signature
     public ApiResponse<String> execute(String email) {
         return execute(email, null);
     }
 
-    // Shift-aware check-in signature
+    @Transactional
     public ApiResponse<String> execute(String email, String shiftCode) {
+        if (email == null || email.isBlank()) {
+            return new ApiResponse<>("FAILURE", "Authenticated employee email is required", null);
+        }
 
         Employee emp = empRepo.findByEmail(email).orElse(null);
-
         if (emp == null || Boolean.TRUE.equals(emp.getIsDeleted())) {
             return new ApiResponse<>("FAILURE", "Employee not found", null);
         }
+        if (!Boolean.TRUE.equals(emp.getIsActive()) || Boolean.TRUE.equals(emp.getIsRetirement())) {
+            return new ApiResponse<>("FAILURE", "Employee account is inactive", null);
+        }
 
-        LocalDate today = LocalDate.now();
-        LocalTime now = LocalTime.now();
+        if (emp.getId() != null) {
+            attendanceRepo.lockEmployeeById(emp.getId());
+        }
 
-        // 1. Resolve Active Attendance Policy
-        AttendancePolicy policy = policyRepo.findFirstByIsActiveTrueOrderByIdDesc()
-                .orElseGet(() -> {
-                    List<AttendancePolicy> activePolicies = policyRepo.findByIsActiveTrue();
-                    return activePolicies.isEmpty() ? null : activePolicies.get(0);
-                });
+        AttendancePolicy activePolicy = policyService.findActiveOptional().orElse(null);
+        if (activePolicy == null) {
+            return new ApiResponse<>("FAILURE", "Attendance policy not configured", null);
+        }
+        ShiftPolicyService.ResolvedShift shift;
+        try {
+            shift = shiftPolicyService.resolveEffectiveShift(shiftCode, activePolicy);
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            return new ApiResponse<>("FAILURE", ex.getMessage(), null);
+        }
 
-        // 2. Resolve Assigned Shift (or Default)
-        ShiftType shift = ShiftType.fromCode(shiftCode);
-        LocalTime shiftStart = (shift != null && shift.getShiftStart() != null)
-                ? shift.getShiftStart()
-                : (policy != null && policy.getShiftStart() != null ? policy.getShiftStart() : LocalTime.of(9, 0));
+        AttendancePolicyEngine.EffectiveRules rules = policyEngine.resolveEffectiveRules(activePolicy, shift);
+        LocalDateTime nowDt = currentDateTime();
+        AttendancePolicyEngine.PunchWindowDecision window = policyEngine.validateCheckInWindow(nowDt, rules);
+        LocalDate attendanceDate = window.attendanceDate();
 
-        // 3. Strict 5-Minute Pre-Shift Check-In Window Enforcement
-        int checkInBeforeMins = shiftPolicyService != null ? shiftPolicyService.getCheckInBeforeMinutes() : 30;
-        LocalTime checkInAllowedTime = shiftStart.minusMinutes(checkInBeforeMins);
+        if (emp.getJoiningDate() != null && attendanceDate.isBefore(emp.getJoiningDate())) {
+            return new ApiResponse<>("FAILURE", "Check-in is not permitted before your joining date", null);
+        }
+        if (calendarSupport.isHolidayForEmployee(emp, attendanceDate)) {
+            return new ApiResponse<>("FAILURE", "Today is a holiday; check-in is not required", null);
+        }
+        if (calendarSupport.isWeeklyOff(attendanceDate, activePolicy)) {
+            return new ApiResponse<>("FAILURE", "Today is a weekly off; check-in is not permitted", null);
+        }
 
-        if (now.isBefore(checkInAllowedTime)) {
-            long remainingMins = Duration.between(now, checkInAllowedTime).toMinutes() + 1;
-            String allowedStr = checkInAllowedTime.toString().substring(0, 5);
+        List<Leave> approvedLeaves = calendarSupport.getApprovedLeaves(emp, attendanceDate, attendanceDate);
+        Optional<Leave> approvedLeaveOpt = calendarSupport.findApprovedLeaveForDate(approvedLeaves, attendanceDate);
+        boolean halfDayLeave = false;
+        if (approvedLeaveOpt.isPresent()) {
+            if (!calendarSupport.isHalfDayLeave(approvedLeaveOpt.get())) {
+                return new ApiResponse<>("FAILURE", "You are on approved leave today", null);
+            }
+            halfDayLeave = true;
+        }
+
+        if (!window.allowed()) {
+            return new ApiResponse<>("FAILURE", window.message(), null);
+        }
+
+        LocalTime now = nowDt.toLocalTime();
+        Attendance attendance = attendanceRepo
+                .findByEmployeeAndDateForUpdate(emp, attendanceDate)
+                .orElse(null);
+
+        if (attendance != null && !Boolean.TRUE.equals(attendance.getIsDeleted())) {
+            if (attendance.getCheckOut() != null) {
+                return new ApiResponse<>("FAILURE", "Already checked out for today; second check-in is not allowed", null);
+            }
+            if (attendance.getCheckIn() != null) {
+                return new ApiResponse<>("FAILURE", "Already checked in today", null);
+            }
+            if (attendance.getStatus() == AttendanceStatus.HOLIDAY) {
+                return new ApiResponse<>("FAILURE", "Today is a holiday; check-in is not required", null);
+            }
+            if (attendance.getStatus() == AttendanceStatus.LEAVE && !halfDayLeave) {
+                return new ApiResponse<>("FAILURE", "You are on approved leave today", null);
+            }
+
+            attendance.setCheckIn(now);
+            attendance.setUpdatedBy(email);
+            policyEngine.applyCheckIn(attendance, rules);
+            if (halfDayLeave) {
+                attendance.setStatus(AttendanceStatus.HALF_DAY);
+            }
+            attendanceRepo.save(attendance);
+
             return new ApiResponse<>(
-                    "FAILURE",
-                    "Check-in opens " + checkInBeforeMins + " minutes before your shift start at " + allowedStr + " (" + remainingMins + " min remaining). Early check-in is not permitted.",
+                    "SUCCESS",
+                    "Checked in successfully at " + now.format(HH_MM) + " for " + rules.shiftName(),
                     null
             );
         }
 
-        // 4. Check for Existing Today Record
-        Attendance attendance = attendanceRepo
-                .findByEmployeeAndDate(emp, today)
-                .orElse(null);
-
-        if (attendance != null) {
-            if (attendance.getCheckIn() != null) {
-                return new ApiResponse<>("FAILURE", "Already checked in today", null);
-            }
-
-            // Update check-in and recalculate status
-            attendance.setCheckIn(now);
-            updateAttendanceStatus(attendance, shift, policy);
-            attendanceRepo.save(attendance);
-
-            String shiftLabel = shift != null ? shift.getName() : "General Shift";
-            return new ApiResponse<>("SUCCESS", "Checked in successfully at " + now.toString().substring(0, 5) + " for " + shiftLabel, null);
+        Attendance att = attendance != null ? attendance : new Attendance();
+        att.setEmployee(emp);
+        att.setDate(attendanceDate);
+        att.setCheckIn(now);
+        att.setIsDeleted(false);
+        if (att.getId() == null) {
+            att.setCreatedBy(email);
+        } else {
+            att.setUpdatedBy(email);
         }
 
-        // 5. Create New Attendance Record & Persist to Database
-        Attendance att = new Attendance();
-        att.setEmployee(emp);
-        att.setDate(today);
-        att.setCheckIn(now);
-        att.setCreatedBy(email);
+        policyEngine.applyCheckIn(att, rules);
+        if (halfDayLeave) {
+            att.setStatus(AttendanceStatus.HALF_DAY);
+        }
 
-        updateAttendanceStatus(att, shift, policy);
+        try {
+            attendanceRepo.saveAndFlush(att);
+        } catch (DataIntegrityViolationException ex) {
+            log.warn("Duplicate check-in prevented for employee {}", email);
+            return new ApiResponse<>("FAILURE", "Already checked in today", null);
+        }
 
-        attendanceRepo.save(att);
-
-        String shiftLabel = shift != null ? shift.getName() : "General Shift";
-        return new ApiResponse<>("SUCCESS", "Checked in successfully at " + now.toString().substring(0, 5) + " for " + shiftLabel, null);
+        return new ApiResponse<>(
+                "SUCCESS",
+                "Checked in successfully at " + now.format(HH_MM) + " for " + rules.shiftName(),
+                null
+        );
     }
 
-    private void updateAttendanceStatus(Attendance attendance, ShiftType shift, AttendancePolicy policy) {
-        LocalTime checkInTime = attendance.getCheckIn();
-
-        if (checkInTime == null) {
-            attendance.setStatus(AttendanceStatus.ABSENT);
-            return;
-        }
-
-        LocalTime shiftStart = (shift != null && shift.getShiftStart() != null)
-                ? shift.getShiftStart()
-                : (policy != null && policy.getShiftStart() != null ? policy.getShiftStart() : LocalTime.of(9, 0));
-
-        Integer graceMinutes = (shift != null && shift.getGraceMinutes() != null)
-                ? shift.getGraceMinutes()
-                : (policy != null && policy.getGraceMinutes() != null ? policy.getGraceMinutes() : 15);
-
-        Integer halfDayThresholdHours = (policy != null && policy.getHalfDayThresholdHours() != null)
-                ? policy.getHalfDayThresholdHours()
-                : 4;
-
-        LocalTime graceEndTime = shiftStart.plusMinutes(graceMinutes);
-        LocalTime halfDayThreshold = shiftStart.plusHours(halfDayThresholdHours);
-
-        // Before shift start - ON TIME (PRESENT)
-        if (!checkInTime.isAfter(shiftStart)) {
-            attendance.setStatus(AttendanceStatus.PRESENT);
-            attendance.setIsLate(false);
-        }
-        // Within grace period - PRESENT (with LATE flag)
-        else if (!checkInTime.isAfter(graceEndTime)) {
-            attendance.setStatus(AttendanceStatus.PRESENT);
-            attendance.setIsLate(true);
-        }
-        // After grace period but before half-day threshold - HALF DAY
-        else if (checkInTime.isBefore(halfDayThreshold)) {
-            attendance.setStatus(AttendanceStatus.HALF_DAY);
-            attendance.setIsLate(true);
-        }
-        // After half-day threshold - HALF DAY
-        else {
-            attendance.setStatus(AttendanceStatus.HALF_DAY);
-            attendance.setIsLate(true);
-        }
+    protected LocalDateTime currentDateTime() {
+        return LocalDateTime.now();
     }
 }

@@ -46,4 +46,18 @@ public interface EmployeeVerificationRepository
     Optional<EmployeeVerificationRequest> findLockedById(
             @Param("id") Long id
     );
+
+    @Query("""
+        SELECT r
+        FROM EmployeeVerificationRequest r
+        JOIN FETCH r.employee e
+        LEFT JOIN FETCH e.role
+        LEFT JOIN FETCH e.department d
+        LEFT JOIN FETCH d.branch
+        LEFT JOIN FETCH e.branch
+        LEFT JOIN FETCH e.manager
+        WHERE r.isDeleted = false
+        ORDER BY r.createdAt DESC
+        """)
+    List<EmployeeVerificationRequest> findAllActiveWithEmployee();
 }

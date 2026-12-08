@@ -45,13 +45,27 @@ public class GetAllEmployeesUseCase {
         EmployeeProfileResponse res = new EmployeeProfileResponse();
 
         res.setId(emp.getId());
-        res.setName((emp.getFirstName() + " " + emp.getLastName()).trim());
+        res.setEmployeeCode(emp.getEmployeeCode());
+        res.setName((emp.getFirstName() + " " + (emp.getLastName() != null ? emp.getLastName() : "")).trim());
         res.setEmail(emp.getEmail());
         res.setPhone(emp.getPhone());
 
         if (emp.getRole() != null) res.setRoleName(emp.getRole().getName());
-        if (emp.getDepartment() != null) res.setDepartmentName(emp.getDepartment().getName());
-        if (emp.getBranch() != null) res.setBranchName(emp.getBranch().getName());
+        if (emp.getDepartment() != null) {
+            res.setDepartmentId(emp.getDepartment().getId());
+            res.setDepartmentName(emp.getDepartment().getName());
+        }
+        if (emp.getBranch() != null) {
+            res.setBranchId(emp.getBranch().getId());
+            res.setBranchName(emp.getBranch().getName());
+        } else if (emp.getDepartment() != null && emp.getDepartment().getBranch() != null) {
+            res.setBranchId(emp.getDepartment().getBranch().getId());
+            res.setBranchName(emp.getDepartment().getBranch().getName());
+        }
+        if (emp.getManager() != null) {
+            res.setManagerId(emp.getManager().getId());
+            res.setManagerName(emp.getManager().getFullName());
+        }
 
         res.setJoiningDate(emp.getJoiningDate());
         res.setAddress(emp.getAddress());

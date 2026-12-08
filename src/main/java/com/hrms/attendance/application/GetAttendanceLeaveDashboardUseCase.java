@@ -1,18 +1,17 @@
 package com.hrms.attendance.application;
 
 import com.hrms.attendance.domain.Attendance;
+import com.hrms.attendance.domain.AttendancePolicy;
+import com.hrms.attendance.domain.AttendanceStatus;
 import com.hrms.attendance.dto.AttendanceLeaveDashboardResponse;
 import com.hrms.attendance.infrastructure.AttendanceRepository;
 import com.hrms.employee.domain.Employee;
 import com.hrms.employee.infrastructure.EmployeeRepository;
-import com.hrms.leave.domain.Holiday;
 import com.hrms.leave.domain.Leave;
-import com.hrms.leave.infrastructure.HolidayRepository;
-import com.hrms.leave.infrastructure.LeaveRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -22,84 +21,96 @@ public class GetAttendanceLeaveDashboardUseCase {
 
     private final AttendanceRepository attendanceRepo;
     private final EmployeeRepository employeeRepo;
-    private final LeaveRepository leaveRepo;
-    private final HolidayRepository holidayRepo;
+    private final AttendancePolicyService policyService;
+    private final AttendanceCalendarSupport calendarSupport;
 
+    @Transactional(readOnly = true)
     public List<AttendanceLeaveDashboardResponse> execute(
             String email,
             int month,
             int year) {
-
-        // 🔹 STEP 1: Fetch employee
-        Employee employee = employeeRepo.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("Employee not found"));
-
-        // 🔹 STEP 2: Date range
-        LocalDate start = LocalDate.of(year, month, 1);
-        LocalDate end = start.withDayOfMonth(start.lengthOfMonth());
-
-        // 🔹 STEP 3: Fetch data
-        List<Attendance> attendanceList =
-                attendanceRepo.findByEmployeeAndDateBetween(employee, start, end);
-
-        List<Leave> leaves =
-                leaveRepo.findByEmployeeAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-                        employee, end, start
-                );
-
-        Set<LocalDate> holidays = new HashSet<>(
-                holidayRepo.findByDateBetween(start, end)
-                        .stream()
-                        .map(Holiday::getDate)
-                        .toList()
-        );
-
-        // 🔹 STEP 4: Map attendance for quick lookup
-        Map<LocalDate, Attendance> attendanceMap = new HashMap<>();
-        for (Attendance a : attendanceList) {
-            attendanceMap.put(a.getDate(), a);
+        if (email == null || email.isBlank()) {
+            throw new IllegalArgumentException("Authenticated employee email is required");
+        }
+        if (month < 1 || month > 12) {
+            throw new IllegalArgumentException("Month must be between 1 and 12");
+        }
+        if (year < 1970 || year > 2100) {
+            throw new IllegalArgumentException("Year is out of valid range");
         }
 
-        // 🔹 STEP 5: Build response
-        List<AttendanceLeaveDashboardResponse> result = new ArrayList<>();
+        Employee employee = employeeRepo.findByEmail(email)
+                .filter(e -> !Boolean.TRUE.equals(e.getIsDeleted()))
+                .orElseThrow(() -> new NoSuchElementException("Employee not found"));
+
+        if (!Boolean.TRUE.equals(employee.getIsActive())) {
+            throw new IllegalStateException("Employee account is inactive");
+        }
+
+        LocalDate start = LocalDate.of(year, month, 1);
+        LocalDate end = start.withDayOfMonth(start.lengthOfMonth());
+        LocalDate today = currentDate();
+
+        AttendancePolicy activePolicy = policyService.findActiveOptional().orElse(null);
+        List<Attendance> attendanceList =
+                attendanceRepo.findByEmployeeAndDateBetweenAndIsDeletedFalse(employee, start, end);
+        List<Leave> approvedLeaves = calendarSupport.getApprovedLeaves(employee, start, end);
+        Map<LocalDate, Leave> leaveByDate = calendarSupport.indexApprovedLeavesByDate(approvedLeaves, start, end);
+        Set<LocalDate> holidays = calendarSupport.resolveHolidayDatesForEmployee(employee, start, end);
+        Set<LocalDate> approvedClientSiteDates =
+                calendarSupport.resolveApprovedClientSiteDates(employee.getId(), start, end);
+
+        Map<LocalDate, Attendance> attendanceMap = new HashMap<>(attendanceList.size() * 2 + 1);
+        for (Attendance a : attendanceList) {
+            if (a != null && a.getDate() != null) {
+                attendanceMap.put(a.getDate(), a);
+            }
+        }
+
+        List<AttendanceLeaveDashboardResponse> result = new ArrayList<>(start.lengthOfMonth());
 
         for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
-
-            LocalDate currentDate = date; // 🔥 fix for lambda
+            LocalDate currentDate = date;
 
             AttendanceLeaveDashboardResponse res = new AttendanceLeaveDashboardResponse();
             res.setDate(currentDate);
 
-            // 🔥 PRIORITY ORDER
-            // Leave > Holiday > Weekend > Attendance > Absent
+            Leave leave = leaveByDate.get(currentDate);
+            Attendance att = attendanceMap.get(currentDate);
 
-            Optional<Leave> leaveOpt = leaves.stream()
-                    .filter(l -> !currentDate.isBefore(l.getStartDate())
-                            && !currentDate.isAfter(l.getEndDate()))
-                    .findFirst();
-
-            if (leaveOpt.isPresent()) {
+            if (leave != null && !calendarSupport.isHalfDayLeave(leave)) {
                 res.setStatus("LEAVE");
-                res.setLeaveType(leaveOpt.get().getLeaveType().getName());
-            }
-
-            else if (holidays.contains(currentDate)) {
+                if (leave.getLeaveType() != null) {
+                    res.setLeaveType(leave.getLeaveType().getName());
+                }
+            } else if (holidays.contains(currentDate)) {
                 res.setStatus("HOLIDAY");
-            }
-
-            else if (isWeekend(currentDate)) {
+            } else if (calendarSupport.isWeeklyOff(currentDate, activePolicy)) {
                 res.setStatus("WEEKEND");
-            }
-
-            else if (attendanceMap.containsKey(currentDate)) {
-
-                Attendance att = attendanceMap.get(currentDate);
-
+            } else if (leave != null) {
+                // Approved half-day leave
+                if (leave.getLeaveType() != null) {
+                    res.setLeaveType(leave.getLeaveType().getName());
+                }
+                if (att != null && att.getCheckIn() != null) {
+                    res.setStatus(AttendanceStatus.HALF_DAY.name());
+                    res.setWorkingHours(att.getWorkingHours());
+                } else {
+                    res.setStatus("LEAVE");
+                }
+            } else if (att != null && att.getStatus() != null && att.getStatus() != AttendanceStatus.ABSENT) {
                 res.setStatus(att.getStatus().name());
                 res.setWorkingHours(att.getWorkingHours());
-            }
-
-            else {
+            } else if (!currentDate.isAfter(today) && approvedClientSiteDates.contains(currentDate)) {
+                res.setStatus(AttendanceStatus.PRESENT.name());
+            } else if (!currentDate.isAfter(today) && att != null && att.getStatus() == AttendanceStatus.ABSENT) {
+                res.setStatus(AttendanceStatus.ABSENT.name());
+                res.setWorkingHours(att.getWorkingHours());
+            } else if (currentDate.isAfter(today)
+                    || currentDate.equals(today)
+                    || (employee.getJoiningDate() != null && currentDate.isBefore(employee.getJoiningDate()))) {
+                res.setStatus("PENDING");
+            } else {
                 res.setStatus("ABSENT");
             }
 
@@ -109,9 +120,7 @@ public class GetAttendanceLeaveDashboardUseCase {
         return result;
     }
 
-    // 🔹 Helper method
-    private boolean isWeekend(LocalDate date) {
-        return date.getDayOfWeek() == DayOfWeek.SATURDAY ||
-                date.getDayOfWeek() == DayOfWeek.SUNDAY;
+    protected LocalDate currentDate() {
+        return LocalDate.now();
     }
 }

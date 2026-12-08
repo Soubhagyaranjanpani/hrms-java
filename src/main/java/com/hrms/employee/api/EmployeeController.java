@@ -14,6 +14,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -154,6 +155,42 @@ public class EmployeeController {
     public ResponseEntity<ApiResponse<EmployeeProfileResponse>> getProfile(
             @PathVariable String username) {
         return ResponseEntity.ok(getEmployeeProfileUseCase.execute(username));
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/dropdown")
+    @Transactional(readOnly = true)
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getEmployeeDropdown() {
+        List<Map<String, Object>> result = employeeRepo.findAll().stream()
+                .filter(emp -> !Boolean.TRUE.equals(emp.getIsDeleted()) && !Boolean.FALSE.equals(emp.getIsActive()))
+                .map(emp -> {
+                    Map<String, Object> map = new LinkedHashMap<>();
+                    map.put("id", emp.getId());
+                    map.put("name", emp.getFullName());
+                    map.put("employeeCode", emp.getEmployeeCode());
+                    map.put("email", emp.getEmail());
+                    map.put("roleName", emp.getRole() != null ? emp.getRole().getName() : null);
+                    map.put("departmentId", emp.getDepartment() != null ? emp.getDepartment().getId() : null);
+                    map.put("departmentName", emp.getDepartment() != null ? emp.getDepartment().getName() : null);
+                    Long branchId = emp.getBranch() != null
+                            ? emp.getBranch().getId()
+                            : (emp.getDepartment() != null && emp.getDepartment().getBranch() != null
+                                ? emp.getDepartment().getBranch().getId()
+                                : null);
+                    String branchName = emp.getBranch() != null
+                            ? emp.getBranch().getName()
+                            : (emp.getDepartment() != null && emp.getDepartment().getBranch() != null
+                                ? emp.getDepartment().getBranch().getName()
+                                : null);
+                    map.put("branchId", branchId);
+                    map.put("branchName", branchName);
+                    return map;
+                })
+                .collect(Collectors.toList());
+
+        return ResponseEntity.ok(
+                ResponseUtils.createSuccessResponse(result, new TypeReference<>() {})
+        );
     }
 
     @GetMapping("/by-grade/{gradeId}")

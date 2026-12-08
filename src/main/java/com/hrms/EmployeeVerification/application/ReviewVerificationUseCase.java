@@ -4,10 +4,14 @@ package com.hrms.EmployeeVerification.application;
 import com.hrms.EmployeeVerification.domain.*;
 import com.hrms.EmployeeVerification.dto.VerificationReviewReq;
 import com.hrms.EmployeeVerification.infrastructure.EmployeeVerificationRepository;
+import com.hrms.employee.domain.Employee;
+import com.hrms.employee.infrastructure.EmployeeRepository;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.Locale;
@@ -17,12 +21,25 @@ import java.util.Locale;
 public class ReviewVerificationUseCase {
 
     private final EmployeeVerificationRepository verificationRepo;
+    private final EmployeeRepository employeeRepo;
 
     @Transactional
     public String execute(
             Long requestId,
             String hrEmail,
             VerificationReviewReq dto) {
+
+        Employee reviewer = employeeRepo.findByEmailAndIsDeletedFalse(hrEmail)
+                .or(() -> employeeRepo.findByEmail(hrEmail))
+                .filter(emp -> !Boolean.TRUE.equals(emp.getIsDeleted()))
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED, "Reviewer not found"));
+
+        if (!VerificationScopeHelper.isHr(reviewer)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Only HR can approve or reject client site work requests");
+        }
 
         EmployeeVerificationRequest request =
                 verificationRepo.findLockedById(requestId)
@@ -32,6 +49,12 @@ public class ReviewVerificationUseCase {
 
         if (Boolean.TRUE.equals(request.getIsDeleted())) {
             throw new IllegalStateException("Request is deleted");
+        }
+
+        if (!VerificationScopeHelper.isEmployeeUnderHr(reviewer, request.getEmployee())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "HR can only review client site work requests for assigned employees");
         }
 
         if (request.getStatus() !=
@@ -44,11 +67,11 @@ public class ReviewVerificationUseCase {
                 .trim().toUpperCase(Locale.ROOT);
 
         switch (decision) {
-            case "APPROVE" -> {
+            case "APPROVE", "APPROVED" -> {
                 request.setStatus(VerificationStatus.APPROVED);
                 request.setRejectionReason(null);
             }
-            case "REJECT" -> {
+            case "REJECT", "REJECTED" -> {
                 if (dto.getRejectionReason() == null ||
                         dto.getRejectionReason().isBlank()) {
                     throw new IllegalArgumentException(

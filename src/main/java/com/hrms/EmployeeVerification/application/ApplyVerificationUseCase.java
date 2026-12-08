@@ -39,6 +39,8 @@ public class ApplyVerificationUseCase {
 
         Employee employee = employeeRepo
                 .findByEmailAndIsDeletedFalse(email)
+                .or(() -> employeeRepo.findByEmail(email))
+                .filter(emp -> !Boolean.TRUE.equals(emp.getIsDeleted()))
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "Employee not found: " + email));

@@ -6,6 +6,7 @@ import com.hrms.attendance.domain.AttendancePolicy;
 import com.hrms.common.dto.response.ApiResponse;
 import com.hrms.common.utils.ResponseUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -18,6 +19,7 @@ public class AttendancePolicyController {
     private final AttendancePolicyService service;
 
     @GetMapping
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<List<AttendancePolicy>> getAll() {
         return ResponseUtils.createSuccessResponse(
                 service.getAll(),
@@ -26,6 +28,7 @@ public class AttendancePolicyController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
     public ApiResponse<AttendancePolicy> create(@RequestBody AttendancePolicy req) {
         return ResponseUtils.createSuccessResponse(
                 service.save(req),
@@ -34,6 +37,7 @@ public class AttendancePolicyController {
     }
 
     @GetMapping("/active")
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<AttendancePolicy> getActive() {
         return ResponseUtils.createSuccessResponse(
                 service.getActive(),
@@ -42,6 +46,7 @@ public class AttendancePolicyController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<AttendancePolicy> getById(@PathVariable Long id) {
         return ResponseUtils.createSuccessResponse(
                 service.getById(id),
@@ -50,6 +55,7 @@ public class AttendancePolicyController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
     public ApiResponse<AttendancePolicy> update(@PathVariable Long id, @RequestBody AttendancePolicy req) {
         return ResponseUtils.createSuccessResponse(
                 service.update(id, req),
@@ -58,6 +64,7 @@ public class AttendancePolicyController {
     }
 
     @PutMapping("/activate/{id}")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
     public ApiResponse<String> activate(@PathVariable Long id) {
         service.activate(id);
         return ResponseUtils.createSuccessResponse(
@@ -67,6 +74,7 @@ public class AttendancePolicyController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
     public ApiResponse<String> delete(@PathVariable Long id) {
         service.delete(id);
         return ResponseUtils.createSuccessResponse(
