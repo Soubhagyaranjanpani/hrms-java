@@ -1,5 +1,9 @@
+
 package com.hrms.master.domain;
 
+import com.hrms.Recuirment.domain.City;
+import com.hrms.Recuirment.domain.Country;
+import com.hrms.Recuirment.domain.State;
 import jakarta.persistence.*;
 import lombok.Data;
 
@@ -20,7 +24,7 @@ public class Branch {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // Unique business identifier (important)
+    // Unique business identifier
     @Column(nullable = false, unique = true, length = 20)
     private String code;
 
@@ -30,14 +34,20 @@ public class Branch {
     @Column(length = 255)
     private String address;
 
-    @Column(length = 100)
-    private String city;
+    // Many-to-One: Multiple branches can belong to one city
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "city_id")
+    private City city;
 
-    @Column(length = 100)
-    private String state;
+    // Many-to-One: Multiple branches can belong to one state
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "state_id")
+    private State state;
 
-    @Column(length = 100)
-    private String country;
+    // Many-to-One: Multiple branches can belong to one country
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "country_id")
+    private Country country;
 
     @Column(length = 10)
     private String pincode;
@@ -55,6 +65,7 @@ public class Branch {
     private LocalDateTime updatedAt;
 
     private String createdBy;
+
     private String updatedBy;
 
     // Lifecycle hooks

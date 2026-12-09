@@ -1,12 +1,12 @@
+
 package com.hrms.master.application;
-
-
 
 import com.hrms.common.dto.response.ApiResponse;
 import com.hrms.common.security.DefaultResponse;
 import com.hrms.common.utils.ResponseUtils;
 import com.hrms.master.domain.Branch;
 import com.hrms.master.infrastructure.BranchRepository;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -19,9 +19,13 @@ public class ChangeBranchStatusUseCase {
     public ApiResponse<DefaultResponse> execute(Long id) {
 
         Branch branch = branchRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Branch not found"));
+                .orElseThrow(() ->
+                        new RuntimeException("Branch not found"));
 
-        branch.setIsActive(!branch.getIsActive());
+        // Toggle branch status
+        branch.setIsActive(
+                branch.getIsActive() == null || !branch.getIsActive()
+        );
 
         branchRepository.save(branch);
 
