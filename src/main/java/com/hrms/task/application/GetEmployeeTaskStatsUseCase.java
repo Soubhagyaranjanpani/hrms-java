@@ -18,11 +18,21 @@ public class GetEmployeeTaskStatsUseCase {
 
     private final TaskRepository taskRepo;
     private final EmployeeRepository employeeRepo;
+    private final AccessScopeService accessScope;
 
     public EmployeeTaskStatsResponse execute(Long employeeId) {
+        return execute(employeeId, null);
+    }
 
+    public EmployeeTaskStatsResponse execute(Long employeeId, String viewerEmail) {
         Employee emp = employeeRepo.findById(employeeId)
-                .orElseThrow(() -> new RuntimeException("Employee not found"));
+                .filter(e -> !Boolean.TRUE.equals(e.getIsDeleted()))
+                .orElseThrow(() -> accessScope.badRequest("Employee not found"));
+
+        if (viewerEmail != null) {
+            Employee viewer = accessScope.currentUser(viewerEmail);
+            accessScope.assertCanViewEmployee(viewer, emp);
+        }
 
         EmployeeTaskStatsResponse res = new EmployeeTaskStatsResponse();
 
@@ -49,11 +59,11 @@ public class GetEmployeeTaskStatsUseCase {
                         employeeId, TaskStatus.COMPLETED))
         );
 
-        // 🔥 Overdue (dueDate passed but not completed)
-        Long overdue = taskRepo.countByAssignedToIdAndDueDateBeforeAndStatusNotAndIsDeletedFalse(
+        // Overdue (dueDate passed, excluding terminal states COMPLETED and REJECTED)
+        Long overdue = taskRepo.countByAssignedToIdAndDueDateBeforeAndStatusNotInAndIsDeletedFalse(
                 employeeId,
                 LocalDateTime.now(),
-                TaskStatus.COMPLETED
+                java.util.List.of(TaskStatus.COMPLETED, TaskStatus.REJECTED)
         );
 
         res.setOverdue(overdue != null ? overdue : 0);

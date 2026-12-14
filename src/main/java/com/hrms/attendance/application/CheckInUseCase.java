@@ -80,7 +80,7 @@ public class CheckInUseCase {
         if (calendarSupport.isHolidayForEmployee(emp, attendanceDate)) {
             return new ApiResponse<>("FAILURE", "Today is a holiday; check-in is not required", null);
         }
-        if (calendarSupport.isWeeklyOff(attendanceDate, activePolicy)) {
+        if (calendarSupport.isWeeklyOff(attendanceDate, activePolicy, emp)) {
             return new ApiResponse<>("FAILURE", "Today is a weekly off; check-in is not permitted", null);
         }
 

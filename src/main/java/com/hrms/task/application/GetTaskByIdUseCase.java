@@ -2,6 +2,7 @@ package com.hrms.task.application;
 
 
 
+import com.hrms.employee.domain.Employee;
 import com.hrms.task.domain.Task;
 import com.hrms.task.domain.TaskChangeRequest;
 import com.hrms.task.domain.TaskComment;
@@ -12,25 +13,66 @@ import com.hrms.task.dto.TaskResponse;
 import com.hrms.task.infrastructure.TaskChangeRequestRepository;
 import com.hrms.task.infrastructure.TaskCommentRepository;
 import com.hrms.task.infrastructure.TaskRepository;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
 
 @Service
-@RequiredArgsConstructor
 public class GetTaskByIdUseCase {
 
     private final TaskRepository taskRepo;
     private final TaskCommentRepository commentRepo;
     private final TaskChangeRequestRepository changeRequestRepo;
     private final CreateTaskUseCase createTaskUseCase; // reuse base mapper
+    private final AccessScopeService accessScope;
+
+    public GetTaskByIdUseCase(
+            TaskRepository taskRepo,
+            TaskCommentRepository commentRepo,
+            TaskChangeRequestRepository changeRequestRepo,
+            CreateTaskUseCase createTaskUseCase) {
+        this(taskRepo, commentRepo, changeRequestRepo, createTaskUseCase, null);
+    }
+
+    @Autowired
+    public GetTaskByIdUseCase(
+            TaskRepository taskRepo,
+            TaskCommentRepository commentRepo,
+            TaskChangeRequestRepository changeRequestRepo,
+            CreateTaskUseCase createTaskUseCase,
+            AccessScopeService accessScope) {
+        this.taskRepo = taskRepo;
+        this.commentRepo = commentRepo;
+        this.changeRequestRepo = changeRequestRepo;
+        this.createTaskUseCase = createTaskUseCase;
+        this.accessScope = accessScope;
+    }
 
     public TaskResponse execute(Long taskId) {
+        return executeInternal(taskId, null);
+    }
+
+    public TaskResponse execute(Long taskId, String userEmail) {
+        return executeInternal(taskId, userEmail);
+    }
+
+    private TaskResponse executeInternal(Long taskId, String userEmail) {
 
         Task task = taskRepo.findById(taskId)
-                .orElseThrow(() -> new RuntimeException("Task not found"));
+                .filter(t -> !Boolean.TRUE.equals(t.getIsDeleted()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Task not found"));
+
+        if (accessScope != null) {
+            if (userEmail == null || userEmail.isBlank()) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+            }
+            Employee viewer = accessScope.currentUser(userEmail);
+            accessScope.assertCanViewTask(viewer, task);
+        }
 
         // base fields
         TaskResponse r = createTaskUseCase.mapToResponse(task);

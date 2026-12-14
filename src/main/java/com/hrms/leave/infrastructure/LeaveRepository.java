@@ -4,41 +4,79 @@ import com.hrms.employee.domain.Employee;
 import com.hrms.leave.domain.Leave;
 import com.hrms.leave.domain.enums.LeaveStatus;
 import com.hrms.leave.dto.LeaveResponse;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 public interface LeaveRepository extends JpaRepository<Leave, Long> {
 
-    // 🔥 Overlapping leave check
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT l FROM Leave l WHERE l.id = :id")
+    Optional<Leave> findByIdForUpdate(@Param("id") Long id);
+
+    // 🔥 Overlapping leave check (excludes REJECTED and CANCELLED so employee can reapply)
     @Query("""
         SELECT CASE WHEN COUNT(l) > 0 THEN true ELSE false END
         FROM Leave l
         WHERE l.employee.id = :employeeId
-        AND l.isDeleted = false
+        AND (l.isDeleted = false OR l.isDeleted IS NULL)
+        AND l.status NOT IN (
+            com.hrms.leave.domain.enums.LeaveStatus.REJECTED,
+            com.hrms.leave.domain.enums.LeaveStatus.CANCELLED
+        )
         AND (
             (:startDate BETWEEN l.startDate AND l.endDate)
             OR (:endDate BETWEEN l.startDate AND l.endDate)
             OR (l.startDate BETWEEN :startDate AND :endDate)
         )
     """)
-    boolean existsByEmployeeAndDateRange(Long employeeId,
-                                         LocalDate startDate,
-                                         LocalDate endDate);
+    boolean existsByEmployeeAndDateRange(@Param("employeeId") Long employeeId,
+                                         @Param("startDate") LocalDate startDate,
+                                         @Param("endDate") LocalDate endDate);
 
-    // Fetch leaves of employee
-    List<Leave> findByEmployeeIdAndIsDeletedFalse(Long employeeId);
+    // Fetch leaves of employee (handles legacy rows where is_deleted IS NULL)
+    @Query("""
+        SELECT l FROM Leave l
+        WHERE l.employee.id = :employeeId
+          AND (l.isDeleted = false OR l.isDeleted IS NULL)
+    """)
+    List<Leave> findByEmployeeIdAndIsDeletedFalse(@Param("employeeId") Long employeeId);
+
+    @Query("""
+        SELECT l FROM Leave l
+        WHERE l.employee.id = :employeeId
+          AND (l.isDeleted = false OR l.isDeleted IS NULL)
+        ORDER BY l.createdAt DESC, l.id DESC
+    """)
+    List<Leave> findByEmployeeIdAndIsDeletedFalseOrderByCreatedAtDescIdDesc(@Param("employeeId") Long employeeId);
 
     // Fetch by status
-    List<Leave> findByStatusAndIsDeletedFalse(LeaveStatus status);
+    @Query("""
+        SELECT l FROM Leave l
+        WHERE l.status = :status
+          AND (l.isDeleted = false OR l.isDeleted IS NULL)
+    """)
+    List<Leave> findByStatusAndIsDeletedFalse(@Param("status") LeaveStatus status);
 
     // Date range query
     List<Leave> findByStartDateBetweenAndIsDeletedFalse(LocalDate start, LocalDate end);
+
+    @Query("""
+        SELECT l FROM Leave l
+        WHERE (l.isDeleted = false OR l.isDeleted IS NULL)
+          AND l.startDate <= :end
+          AND l.endDate >= :start
+    """)
+    List<Leave> findOverlappingLeaves(@Param("start") LocalDate start, @Param("end") LocalDate end);
+
     List<Leave> findByEmployeeAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
             Employee employee,
             LocalDate endDate,
@@ -53,6 +91,38 @@ public interface LeaveRepository extends JpaRepository<Leave, Long> {
     );
 
     List<Leave> findByCurrentApproverAndStatus(Employee approver, LeaveStatus status);
+
+    @Query("""
+        SELECT l FROM Leave l
+        WHERE l.currentApprover = :approver
+          AND l.status = :status
+          AND (l.isDeleted = false OR l.isDeleted IS NULL)
+    """)
+    List<Leave> findByCurrentApproverAndStatusAndIsDeletedFalse(@Param("approver") Employee approver,
+                                                                 @Param("status") LeaveStatus status);
+
+    @Query("""
+        SELECT l FROM Leave l
+        WHERE (l.isDeleted = false OR l.isDeleted IS NULL)
+          AND l.currentApprover.id = :approverId
+          AND (
+              l.status = com.hrms.leave.domain.enums.LeaveStatus.PENDING
+              OR l.status = com.hrms.leave.domain.enums.LeaveStatus.PENDING_L2
+          )
+        ORDER BY l.createdAt DESC, l.id DESC
+    """)
+    List<Leave> findPendingAssignedToApprover(@Param("approverId") Long approverId);
+
+    @Query("""
+        SELECT l FROM Leave l
+        WHERE (l.isDeleted = false OR l.isDeleted IS NULL)
+          AND l.status IN (
+              com.hrms.leave.domain.enums.LeaveStatus.PENDING,
+              com.hrms.leave.domain.enums.LeaveStatus.PENDING_L2
+          )
+          AND l.currentApprover IS NULL
+    """)
+    List<Leave> findPendingWithMissingApprover();
 
     List<Leave> findByStatus(LeaveStatus status);
 
@@ -99,5 +169,11 @@ WHERE (:status IS NULL OR l.status = :status)
             Pageable pageable
     );
 
+    @Query("""
+        SELECT l FROM Leave l
+        WHERE (l.isDeleted = false OR l.isDeleted IS NULL)
+    """)
     List<Leave> findByIsDeletedFalse();
+
+    long countByLeaveType_Id(Long leaveTypeId);
 }

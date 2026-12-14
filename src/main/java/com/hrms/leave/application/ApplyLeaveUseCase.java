@@ -3,17 +3,31 @@ package com.hrms.leave.application;
 import com.hrms.audit.application.AuditLogService;
 import com.hrms.employee.domain.Employee;
 import com.hrms.employee.infrastructure.EmployeeRepository;
-import com.hrms.leave.domain.*;
+import com.hrms.leave.domain.Leave;
+import com.hrms.leave.domain.LeaveApprovalConfig;
+import com.hrms.leave.domain.LeaveBalance;
+import com.hrms.leave.domain.LeavePolicy;
+import com.hrms.leave.domain.LeaveType;
+import com.hrms.leave.domain.enums.ApprovalRoleType;
 import com.hrms.leave.domain.enums.LeaveStatus;
 import com.hrms.leave.dto.LeaveApplyRequest;
+import com.hrms.leave.engine.ApproverResolver;
 import com.hrms.leave.engine.LeavePolicyEngine;
-import com.hrms.leave.infrastructure.*;
+import com.hrms.leave.infrastructure.LeaveApprovalConfigRepository;
+import com.hrms.leave.infrastructure.LeaveBalanceRepository;
+import com.hrms.leave.infrastructure.LeavePolicyRepository;
+import com.hrms.leave.infrastructure.LeaveRepository;
+import com.hrms.leave.infrastructure.LeaveTypeRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -24,94 +38,158 @@ public class ApplyLeaveUseCase {
     private final LeaveRepository leaveRepo;
     private final LeaveBalanceRepository balanceRepo;
     private final LeavePolicyRepository policyRepo;
+    private final LeaveApprovalConfigRepository configRepo;
+    private final ApproverResolver approverResolver;
     private final AuditLogService auditLogService;
-
     private final LeavePolicyEngine policyEngine;
 
     @Transactional
     public String execute(LeaveApplyRequest request, Principal principal) {
-
-        // 🔥 1. Fetch Employee from TOKEN
-        Employee emp = employeeRepo.findByEmail(principal.getName())
-                .orElseThrow(() -> new RuntimeException("Employee not found"));
-
-        // 🔥 2. Validate LeaveTypeId
-        if (request.getLeaveTypeId() == null) {
-            throw new RuntimeException("LeaveTypeId is required");
+        if (principal == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "Please log in to apply for leave");
         }
 
-        // 🔥 3. Fetch Leave Type
-        LeaveType type = leaveTypeRepo.findById(request.getLeaveTypeId())
-                .orElseThrow(() -> new RuntimeException("Leave type not found"));
+        Employee employee = employeeRepo.findByEmail(principal.getName())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Employee not found"));
 
-        // 🔥 4. Fetch ACTIVE Policy
-        LeavePolicy policy = policyRepo
-                .findByLeaveTypeAndIsActiveTrue(type)
-                .orElseThrow(() -> new RuntimeException("Active policy not found"));
-
-        // 🔥 5. Validate Policy Rules
-        policyEngine.validate(request, emp, policy);
-
-        // 🔥 6. Check overlapping leave
-        boolean exists = leaveRepo.existsByEmployeeAndDateRange(
-                emp.getId(),
-                request.getStartDate(),
-                request.getEndDate()
-        );
-
-        if (exists) {
-            throw new RuntimeException("Leave already exists for selected dates");
+        if (request == null || request.getLeaveTypeId() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Leave type is required");
         }
 
-        // 🔥 7. Calculate leave days
-        double days = policyEngine.calculateLeaveDays(request, policy);
+        LocalDate startDate = request.getStartDate();
+        LocalDate endDate = request.getEndDate();
 
-        // 🔥 8. Fetch or CREATE balance (SELF HEALING)
+        if (startDate == null || endDate == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Start date and end date are required");
+        }
+
+        if (endDate.isBefore(startDate)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "End date cannot be before start date");
+        }
+
+        int balanceYear = startDate.getYear();
+        if (balanceYear != endDate.getYear()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Submit separate leave requests for dates in different years");
+        }
+
+        LocalDate joiningDate = employee.getJoiningDate();
+        if (joiningDate == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Your joining date is missing. Contact HR to update it");
+        }
+
+        if (startDate.isBefore(joiningDate)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Leave must start on or after your recorded joining date");
+        }
+
+        LeaveType leaveType = leaveTypeRepo.findById(request.getLeaveTypeId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Leave type not found"));
+
+        if (!Boolean.TRUE.equals(leaveType.getIsActive())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "The selected leave type is inactive");
+        }
+
+        LeavePolicy policy = policyRepo.findByLeaveTypeAndIsActiveTrue(leaveType)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "No active policy is configured for the selected leave type"));
+
+        policyEngine.validate(request, employee, policy);
+
+        if (leaveRepo.existsByEmployeeAndDateRange(
+                employee.getId(), startDate, endDate)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Leave already exists for the selected dates");
+        }
+
+        double days = policyEngine.calculateLeaveDays(request, employee, policy);
+        if (days <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "The selected dates do not contain any chargeable leave days");
+        }
+
         LeaveBalance balance = balanceRepo
-                .findByEmployeeAndLeaveTypeAndYear(
-                        emp,
-                        type,
-                        LocalDate.now().getYear()
-                )
-                .orElseGet(() -> {
-                    LeaveBalance b = new LeaveBalance();
-                    b.setEmployee(emp);
-                    b.setLeaveType(type);
-                    b.setYear(LocalDate.now().getYear());
-                    b.setTotalAllocated(0.0);
-                    b.setRemaining(0.0);
-                    return balanceRepo.save(b);
-                });
+                .findByEmployeeAndLeaveTypeAndYear(employee, leaveType, balanceYear)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "No leave balance is configured for " + balanceYear));
 
-        // 🔥 9. Balance validation
-        if (balance.getRemaining() < days) {
-            throw new RuntimeException("Insufficient leave balance");
+        if (balance.getRemaining() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Your leave balance is incomplete. Contact HR");
         }
 
-        // 🔥 10. Save Leave
+        if (balance.getRemaining() < days) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Insufficient leave balance");
+        }
+
+        boolean halfDay = Boolean.TRUE.equals(request.getIsHalfDay());
+
         Leave leave = new Leave();
-        leave.setEmployee(emp);
-        leave.setLeaveType(type);
-        leave.setStartDate(request.getStartDate());
-        leave.setEndDate(request.getEndDate());
-        leave.setIsHalfDay(request.getIsHalfDay());
-        leave.setHalfDaySession(request.getHalfDaySession());
+        leave.setEmployee(employee);
+        leave.setLeaveType(leaveType);
+        leave.setStartDate(startDate);
+        leave.setEndDate(endDate);
+        leave.setIsHalfDay(halfDay);
+        leave.setHalfDaySession(halfDay ? request.getHalfDaySession() : null);
         leave.setTotalDays(days);
         leave.setReason(request.getReason());
+        leave.setCreatedAt(LocalDateTime.now());
+        leave.setIsDeleted(false);
+
+        List<LeaveApprovalConfig> configs =
+                configRepo.findByLeaveTypeAndIsActiveTrueOrderByLevelAsc(leaveType);
+        LeaveApprovalConfig level1Config = configs.stream()
+                .filter(c -> c != null && Integer.valueOf(1).equals(c.getLevel())
+                        && c.getRoleType() == ApprovalRoleType.MANAGER)
+                .findFirst()
+                .orElseGet(() -> defaultLevel1Config(leaveType));
+
+        Employee firstApprover = approverResolver.resolveNextApprover(leave, level1Config);
+        if (firstApprover == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "No reporting manager or Level 1 approver is assigned to your profile");
+        }
+
+        leave.setCurrentApprovalLevel(level1Config.getLevel());
+        leave.setCurrentApprover(firstApprover);
         leave.setStatus(LeaveStatus.PENDING);
 
-        leaveRepo.save(leave);
+        Leave savedLeave = leaveRepo.save(leave);
 
-        // 🔥 11. Audit
         auditLogService.log(
                 "LEAVE",
-                leave.getId(),
+                savedLeave.getId(),
                 "LEAVE_APPLIED",
-                emp.getEmail(),
+                employee.getEmail(),
                 null,
-                leave
+                savedLeave
         );
 
         return "Leave applied successfully";
+    }
+
+    private LeaveApprovalConfig defaultLevel1Config(LeaveType leaveType) {
+        LeaveApprovalConfig config = new LeaveApprovalConfig();
+        config.setLeaveType(leaveType);
+        config.setLevel(1);
+        config.setRoleType(ApprovalRoleType.MANAGER);
+        config.setIsActive(true);
+        return config;
     }
 }

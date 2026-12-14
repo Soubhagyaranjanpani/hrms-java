@@ -16,6 +16,7 @@ import com.hrms.task.dto.TopPerformerResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
 import java.util.List;
 
 @RestController
@@ -30,58 +31,50 @@ public class PerformanceController {
 
     // ──────────────────────────────────────────────────────────
     // GET /api/performance
-    // Used by: Performance.jsx — main table (all employee rows)
-    // Returns: id, name, department, rating, goals, progress,
-    //          improvement, status, reviewCycle
+    // Used by: Performance.jsx — role-scoped review rows
     // ──────────────────────────────────────────────────────────
     @GetMapping
-    public ApiResponse<List<PerformanceResponse>> getAll() {
+    public ApiResponse<List<PerformanceResponse>> getAll(Principal p) {
         return ResponseUtils.createSuccessResponse(
-                getPerformanceListUseCase.execute(),
+                getPerformanceListUseCase.execute(p != null ? p.getName() : null),
                 new TypeReference<>() {}
         );
     }
 
     // ──────────────────────────────────────────────────────────
     // GET /api/performance/stats
-    // Used by: Performance.jsx — 4 stat cards at the top
-    //   Card 1: Avg Rating        → avgRating
-    //   Card 2: Completed Reviews → completedReviews
-    //   Card 3: Goal Achievement  → goalAchievementPct
-    //   Card 4: Outstanding       → outstandingCount
+    // Used by: Performance.jsx — 4 stat cards computed over viewer's scope
     // ──────────────────────────────────────────────────────────
     @GetMapping("/stats")
-    public ApiResponse<PerformanceStatsResponse> getStats() {
+    public ApiResponse<PerformanceStatsResponse> getStats(Principal p) {
         return ResponseUtils.createSuccessResponse(
-                getPerformanceStatsUseCase.execute(),
+                getPerformanceStatsUseCase.execute(p != null ? p.getName() : null),
                 new TypeReference<>() {}
         );
     }
 
     // ──────────────────────────────────────────────────────────
     // GET /api/performance/top
-    // Used by: Performance.jsx — Top Performers section (3 cards)
-    // Returns: name, department, rating, improvementPercent
+    // Used by: Performance.jsx — Top Performers within viewer's scope
     // ──────────────────────────────────────────────────────────
     @GetMapping("/top")
-    public ApiResponse<List<TopPerformerResponse>> getTopPerformers() {
+    public ApiResponse<List<TopPerformerResponse>> getTopPerformers(Principal p) {
         return ResponseUtils.createSuccessResponse(
-                getTopPerformersUseCase.execute(),
+                getTopPerformersUseCase.execute(p != null ? p.getName() : null),
                 new TypeReference<>() {}
         );
     }
 
     // ──────────────────────────────────────────────────────────
     // POST /api/performance
-    // Used by: "Start Review Cycle" button in Performance.jsx
-    // Body: { employeeId, rating, totalGoals, achievedGoals,
-    //         improvementPercent, reviewCycle }
+    // Restricted to Admin/HR/Manager reviewers within scope
     // ──────────────────────────────────────────────────────────
     @PostMapping
     public ApiResponse<PerformanceResponse> startReview(
-            @RequestBody StartReviewRequest req) {
+            @RequestBody StartReviewRequest req,
+            Principal p) {
         return ResponseUtils.createSuccessResponse(
-                startReviewUseCase.execute(req),
+                startReviewUseCase.execute(req, p != null ? p.getName() : null),
                 new TypeReference<>() {}
         );
     }

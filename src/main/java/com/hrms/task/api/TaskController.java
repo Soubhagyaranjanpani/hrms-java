@@ -61,9 +61,11 @@ public class TaskController {
     }
 
     @GetMapping("/{id}")
-    public ApiResponse<TaskResponse> getTask(@PathVariable Long id) {
+    public ApiResponse<TaskResponse> getTask(
+            @PathVariable Long id,
+            Principal p) {
         return ResponseUtils.createSuccessResponse(
-                getTaskByIdUseCase.execute(id),
+                getTaskByIdUseCase.execute(id, p.getName()),
                 new TypeReference<>() {}
         );
     }
@@ -115,25 +117,30 @@ public class TaskController {
     @PostMapping("/{id}/change-request")
     public ApiResponse<String> sendChangeRequest(
             @PathVariable Long id,
-            @RequestBody TaskChangeRequestDto req) {
+            @RequestBody TaskChangeRequestDto req,
+            Principal p) {
         return ResponseUtils.createSuccessResponse(
-                sendChangeRequestUseCase.execute(id, req),
+                sendChangeRequestUseCase.execute(id, req, p.getName()),
                 new TypeReference<>() {}
         );
     }
 
     @PostMapping("/{id}/change-request/approve")
-    public ApiResponse<String> approveChangeRequest(@PathVariable Long id) {
+    public ApiResponse<String> approveChangeRequest(
+            @PathVariable Long id,
+            Principal p) {
         return ResponseUtils.createSuccessResponse(
-                approveChangeRequestUseCase.execute(id),
+                approveChangeRequestUseCase.execute(id, p.getName()),
                 new TypeReference<>() {}
         );
     }
 
     @PostMapping("/{id}/change-request/reject")
-    public ApiResponse<String> rejectChangeRequest(@PathVariable Long id) {
+    public ApiResponse<String> rejectChangeRequest(
+            @PathVariable Long id,
+            Principal p) {
         return ResponseUtils.createSuccessResponse(
-                rejectChangeRequestUseCase.execute(id),
+                rejectChangeRequestUseCase.execute(id, p.getName()),
                 new TypeReference<>() {}
         );
     }
@@ -141,9 +148,10 @@ public class TaskController {
     @PutMapping("/{id}")
     public ApiResponse<TaskResponse> updateTask(
             @PathVariable Long id,
-            @RequestBody UpdateTaskRequest req) {
+            @RequestBody UpdateTaskRequest req,
+            Principal p) {
         return ResponseUtils.createSuccessResponse(
-                updateTaskUseCase.execute(id, req),
+                updateTaskUseCase.execute(id, req, p.getName()),
                 new TypeReference<>() {}
         );
     }
@@ -152,15 +160,20 @@ public class TaskController {
     public ApiResponse<TaskResponse> updateSubtask(
             @PathVariable Long parentId,
             @PathVariable Long subtaskId,
-            @RequestBody UpdateTaskRequest req) {
+            @RequestBody UpdateTaskRequest req,
+            Principal p) {
         return ResponseUtils.createSuccessResponse(
-                updateTaskUseCase.execute(subtaskId, req),
+                updateTaskUseCase.executeSubtask(parentId, subtaskId, req, p.getName()),
                 new TypeReference<>() {}
         );
     }
 
     @GetMapping("/stats/{employeeId}")
-    public ResponseEntity<EmployeeTaskStatsResponse> getStats(@PathVariable Long employeeId) {
-        return ResponseEntity.ok(getEmployeeTaskStatsUseCase.execute(employeeId));
+    public ResponseEntity<EmployeeTaskStatsResponse> getStats(
+            @PathVariable Long employeeId,
+            Principal p) {
+        return ResponseEntity.ok(
+                getEmployeeTaskStatsUseCase.execute(employeeId, p != null ? p.getName() : null)
+        );
     }
 }

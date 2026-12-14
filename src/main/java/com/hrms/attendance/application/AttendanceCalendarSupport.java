@@ -35,18 +35,117 @@ public class AttendanceCalendarSupport {
     private final ObjectMapper objectMapper;
 
     public boolean isWeeklyOff(LocalDate date, AttendancePolicy policy) {
-        if (date == null) {
-            return false;
-        }
+        return isWeeklyOff(date, policy, null);
+    }
+
+    public boolean isWeeklyOff(LocalDate date, AttendancePolicy policy, Employee employee) {
         String rule = (policy != null && policy.getWeeklyOffPolicy() != null)
                 ? policy.getWeeklyOffPolicy().trim().toUpperCase(Locale.ROOT)
                 : "SAT_SUN";
+        return evaluateWeeklyOffRule(date, rule, employee);
+    }
+
+    /**
+     * Evaluates all configured weekly-off policies consistently with frontend calendarPolicyUtils.
+     */
+    public static boolean evaluateWeeklyOffRule(LocalDate date, String weeklyOffRule, Employee employee) {
+        if (date == null) {
+            return false;
+        }
+        String rule = (weeklyOffRule == null || weeklyOffRule.isBlank())
+                ? "SAT_SUN"
+                : weeklyOffRule.trim().toUpperCase(Locale.ROOT);
 
         DayOfWeek dow = date.getDayOfWeek();
-        return switch (rule) {
-            case "SUN_ONLY" -> dow == DayOfWeek.SUNDAY;
-            case "SUN_WORKING", "NONE", "ALL_WORKING" -> false;
-            default -> dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY;
+        switch (rule) {
+            case "SUN_WORKING", "NONE", "ALL_WORKING" -> {
+                return false;
+            }
+            case "SAT_SUN", "WEEKENDS" -> {
+                return dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY;
+            }
+            case "SUN_ONLY", "SUNDAY", "SUN_OFF" -> {
+                return dow == DayOfWeek.SUNDAY;
+            }
+            case "SAT_ONLY", "SATURDAY", "SAT_OFF" -> {
+                return dow == DayOfWeek.SATURDAY;
+            }
+            case "MON_OFF" -> {
+                return dow == DayOfWeek.MONDAY;
+            }
+            case "TUE_OFF" -> {
+                return dow == DayOfWeek.TUESDAY;
+            }
+            case "WED_OFF" -> {
+                return dow == DayOfWeek.WEDNESDAY;
+            }
+            case "THU_OFF" -> {
+                return dow == DayOfWeek.THURSDAY;
+            }
+            case "FRI_OFF" -> {
+                return dow == DayOfWeek.FRIDAY;
+            }
+            case "MON_TUE" -> {
+                return dow == DayOfWeek.MONDAY || dow == DayOfWeek.TUESDAY;
+            }
+            case "FRI_SAT" -> {
+                return dow == DayOfWeek.FRIDAY || dow == DayOfWeek.SATURDAY;
+            }
+            case "ALT_SAT", "SECOND_FOURTH_SAT" -> {
+                if (dow == DayOfWeek.SUNDAY) {
+                    return true;
+                }
+                if (dow == DayOfWeek.SATURDAY) {
+                    int nthSat = ((date.getDayOfMonth() - 1) / 7) + 1;
+                    return nthSat == 2 || nthSat == 4;
+                }
+                return false;
+            }
+            case "ROTATIONAL" -> {
+                if (employee == null || employee.getId() == null) {
+                    return false;
+                }
+                LocalDate anchor = LocalDate.of(date.getYear(), 1, 1);
+                long diffDays = java.time.temporal.ChronoUnit.DAYS.between(anchor, date);
+                long weekNumber = Math.max(0L, diffDays / 7L);
+                long rotatingOffJsDow = (employee.getId() + weekNumber) % 7L; // 0=Sun..6=Sat
+                int dateJsDow = dow.getValue() % 7;
+                return dateJsDow == rotatingOffJsDow;
+            }
+            default -> {
+                String cleaned = rule.replaceAll("(?i)_OFF$", "");
+                String[] tokens = cleaned.split("[,\\s_|/]+");
+                if (tokens.length > 0) {
+                    List<DayOfWeek> matched = new ArrayList<>();
+                    boolean allValid = true;
+                    for (String t : tokens) {
+                        if (t.isBlank()) continue;
+                        DayOfWeek parsed = parseDayToken(t);
+                        if (parsed == null) {
+                            allValid = false;
+                            break;
+                        }
+                        matched.add(parsed);
+                    }
+                    if (allValid && !matched.isEmpty()) {
+                        return matched.contains(dow);
+                    }
+                }
+                return dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY;
+            }
+        }
+    }
+
+    private static DayOfWeek parseDayToken(String token) {
+        return switch (token.trim().toUpperCase(Locale.ROOT)) {
+            case "SUN", "SUNDAY" -> DayOfWeek.SUNDAY;
+            case "MON", "MONDAY" -> DayOfWeek.MONDAY;
+            case "TUE", "TUESDAY" -> DayOfWeek.TUESDAY;
+            case "WED", "WEDNESDAY" -> DayOfWeek.WEDNESDAY;
+            case "THU", "THURSDAY" -> DayOfWeek.THURSDAY;
+            case "FRI", "FRIDAY" -> DayOfWeek.FRIDAY;
+            case "SAT", "SATURDAY" -> DayOfWeek.SATURDAY;
+            default -> null;
         };
     }
 
@@ -67,7 +166,7 @@ public class AttendanceCalendarSupport {
 
     public Set<LocalDate> resolveHolidayDatesForEmployee(Employee employee, LocalDate start, LocalDate end) {
         List<Holiday> active = fetchActiveHolidays(start, end);
-        Long branchId = (employee != null && employee.getBranch() != null) ? employee.getBranch().getId() : null;
+        Long branchId = resolveEmployeeBranchId(employee);
         Set<LocalDate> dates = new HashSet<>();
         for (Holiday h : active) {
             if (appliesToBranch(h, branchId)) {
@@ -81,13 +180,26 @@ public class AttendanceCalendarSupport {
         if (date == null || activeHolidays == null || activeHolidays.isEmpty()) {
             return false;
         }
-        Long branchId = (employee != null && employee.getBranch() != null) ? employee.getBranch().getId() : null;
+        Long branchId = resolveEmployeeBranchId(employee);
         for (Holiday h : activeHolidays) {
             if (h != null && date.equals(h.getDate()) && appliesToBranch(h, branchId)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private Long resolveEmployeeBranchId(Employee employee) {
+        if (employee == null) {
+            return null;
+        }
+        if (employee.getBranch() != null) {
+            return employee.getBranch().getId();
+        }
+        if (employee.getDepartment() != null && employee.getDepartment().getBranch() != null) {
+            return employee.getDepartment().getBranch().getId();
+        }
+        return null;
     }
 
     public boolean isHolidayForEmployee(Employee employee, LocalDate date) {

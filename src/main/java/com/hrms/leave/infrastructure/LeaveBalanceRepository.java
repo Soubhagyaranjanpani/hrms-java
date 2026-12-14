@@ -33,6 +33,8 @@ public interface LeaveBalanceRepository extends JpaRepository<LeaveBalance, Long
 
     List<LeaveBalance> findByEmployee(Employee employee);
 
+    List<LeaveBalance> findByEmployeeAndYear(Employee employee, Integer year);
+
     Optional<LeaveBalance> findByEmployeeAndLeaveType(Employee emp, LeaveType lt);
 
 
@@ -40,4 +42,8 @@ public interface LeaveBalanceRepository extends JpaRepository<LeaveBalance, Long
     Optional<LeaveBalance> findTopByEmployee_IdOrderByYearDesc(Long employeeId);
 
     boolean existsByEmployeeAndLeaveType(Employee employee, LeaveType leaveType);
+
+    long countByLeaveType_IdAndUsedGreaterThan(Long leaveTypeId, Double used);
+
+    void deleteByLeaveType_Id(Long leaveTypeId);
 }

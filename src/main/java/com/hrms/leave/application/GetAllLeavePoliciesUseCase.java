@@ -8,6 +8,7 @@ import com.hrms.leave.infrastructure.LeavePolicyRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -17,8 +18,18 @@ public class GetAllLeavePoliciesUseCase {
     private final LeavePolicyRepository leavePolicyRepository;
 
     public ApiResponse<List<LeavePolicy>> execute() {
+        return execute(false);
+    }
 
-        List<LeavePolicy> policies = leavePolicyRepository.findByIsActiveTrue();
+    public ApiResponse<List<LeavePolicy>> execute(boolean activeOnly) {
+
+        List<LeavePolicy> policies = activeOnly
+                ? leavePolicyRepository.findByIsActiveTrue()
+                : leavePolicyRepository.findAll().stream()
+                    .sorted(Comparator
+                            .comparing((LeavePolicy p) -> Boolean.TRUE.equals(p.getIsActive()) ? 0 : 1)
+                            .thenComparing(LeavePolicy::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
 
         return ResponseUtils.createSuccessResponse(
                 policies,
