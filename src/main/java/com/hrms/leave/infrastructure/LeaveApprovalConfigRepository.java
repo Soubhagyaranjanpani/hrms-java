@@ -9,4 +9,6 @@ import java.util.List;
 public interface LeaveApprovalConfigRepository extends JpaRepository<LeaveApprovalConfig, Long> {
 
     List<LeaveApprovalConfig> findByLeaveTypeAndIsActiveTrueOrderByLevelAsc(LeaveType leaveType);
+
+    void deleteByLeaveType_Id(Long leaveTypeId);
 }

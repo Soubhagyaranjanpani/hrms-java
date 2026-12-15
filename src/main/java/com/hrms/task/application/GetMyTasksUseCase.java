@@ -7,6 +7,7 @@ import com.hrms.task.dto.TaskResponse;
 import com.hrms.task.infrastructure.TaskRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -18,6 +19,7 @@ public class GetMyTasksUseCase {
     private final EmployeeRepository employeeRepo;
     private final CreateTaskUseCase createTaskUseCase;
 
+    @Transactional(readOnly = true)
     public List<TaskResponse> execute(String email) {
         Employee emp = employeeRepo.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found"));

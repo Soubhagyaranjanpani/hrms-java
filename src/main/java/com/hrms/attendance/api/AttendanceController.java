@@ -5,17 +5,18 @@ import com.hrms.attendance.application.*;
 import com.hrms.attendance.dto.*;
 import com.hrms.common.dto.response.ApiResponse;
 import com.hrms.common.utils.ResponseUtils;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/attendance")
-@RequiredArgsConstructor
 public class AttendanceController {
 
     private final CheckInUseCase checkInUseCase;
@@ -23,6 +24,32 @@ public class AttendanceController {
     private final GetMyAttendanceUseCase getMyAttendanceUseCase;
     private final GetAttendanceSummaryUseCase summaryUseCase;
     private final GetAttendanceLeaveDashboardUseCase dashboardUseCase;
+    private final GetAllEmployeeAttendanceUseCase getAllEmployeeAttendanceUseCase;
+
+    public AttendanceController(
+            CheckInUseCase checkInUseCase,
+            CheckOutUseCase checkOutUseCase,
+            GetMyAttendanceUseCase getMyAttendanceUseCase,
+            GetAttendanceSummaryUseCase summaryUseCase,
+            GetAttendanceLeaveDashboardUseCase dashboardUseCase) {
+        this(checkInUseCase, checkOutUseCase, getMyAttendanceUseCase, summaryUseCase, dashboardUseCase, null);
+    }
+
+    @Autowired
+    public AttendanceController(
+            CheckInUseCase checkInUseCase,
+            CheckOutUseCase checkOutUseCase,
+            GetMyAttendanceUseCase getMyAttendanceUseCase,
+            GetAttendanceSummaryUseCase summaryUseCase,
+            GetAttendanceLeaveDashboardUseCase dashboardUseCase,
+            GetAllEmployeeAttendanceUseCase getAllEmployeeAttendanceUseCase) {
+        this.checkInUseCase = checkInUseCase;
+        this.checkOutUseCase = checkOutUseCase;
+        this.getMyAttendanceUseCase = getMyAttendanceUseCase;
+        this.summaryUseCase = summaryUseCase;
+        this.dashboardUseCase = dashboardUseCase;
+        this.getAllEmployeeAttendanceUseCase = getAllEmployeeAttendanceUseCase;
+    }
 
     @PostMapping("/check-in")
     @PreAuthorize("isAuthenticated()")
@@ -69,6 +96,23 @@ public class AttendanceController {
             Principal p) {
         return ResponseUtils.createSuccessResponse(
                 dashboardUseCase.execute(requireEmail(p), month, year),
+                new TypeReference<>() {}
+        );
+    }
+
+    @GetMapping("/all")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<List<AllEmployeeAttendanceResponse>> allEmployeeAttendance(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) Long branchId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String search,
+            Principal p) {
+        return ResponseUtils.createSuccessResponse(
+                getAllEmployeeAttendanceUseCase.execute(requireEmail(p), date, startDate, endDate, departmentId, branchId, status, search),
                 new TypeReference<>() {}
         );
     }

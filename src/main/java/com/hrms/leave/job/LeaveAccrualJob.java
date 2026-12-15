@@ -32,30 +32,40 @@ public class LeaveAccrualJob {
 
         log.info("Starting Leave Accrual Job for {}", today);
 
-        // 🔥 Only active policies
         List<LeavePolicy> policies = policyRepo.findByIsActiveTrue();
+        List<Employee> employees = employeeRepo.findByIsActiveTrueAndIsDeletedFalse();
 
         for (LeavePolicy policy : policies) {
 
-            if (Boolean.FALSE.equals(policy.getAccrualEnabled())) continue;
-
-            List<Employee> employees = employeeRepo.findAll(); // ideally active only
+            if (policy == null
+                    || policy.getLeaveType() == null
+                    || !Boolean.TRUE.equals(policy.getAccrualEnabled())
+                    || policy.getAccrualPerMonth() == null
+                    || policy.getAccrualPerMonth() <= 0) {
+                continue;
+            }
 
             for (Employee emp : employees) {
+                if (emp == null || Boolean.TRUE.equals(emp.getIsRetirement())) {
+                    continue;
+                }
+                if (emp.getJoiningDate() != null && emp.getJoiningDate().isAfter(today)) {
+                    continue;
+                }
 
-                // 🔥 Fetch or create balance
                 LeaveBalance balance = balanceRepo
-                        .findByEmployeeAndLeaveType(emp, policy.getLeaveType())
+                        .findByEmployeeAndLeaveTypeAndYear(emp, policy.getLeaveType(), today.getYear())
                         .orElseGet(() -> {
                             LeaveBalance b = new LeaveBalance();
                             b.setEmployee(emp);
                             b.setLeaveType(policy.getLeaveType());
-                            b.setTotalAllocated((double) 0);
-                            b.setRemaining((double) 0);
+                            b.setYear(today.getYear());
+                            b.setTotalAllocated(0.0);
+                            b.setUsed(0.0);
+                            b.setRemaining(0.0);
                             return b;
                         });
 
-                // 🔥 Prevent duplicate accrual (monthly)
                 if (balance.getLastAccrualDate() != null &&
                         balance.getLastAccrualDate().getMonth() == today.getMonth() &&
                         balance.getLastAccrualDate().getYear() == today.getYear()) {
@@ -63,21 +73,19 @@ public class LeaveAccrualJob {
                 }
 
                 double increment = policy.getAccrualPerMonth();
-
-                int max = policy.getLeaveType().getMaxDaysPerYear();
-
-                double newTotal = balance.getTotalAllocated() + increment;
-
-                // 🔥 Cap at max limit
-                if (newTotal > max) {
-                    increment = max - balance.getTotalAllocated();
-                    if (increment <= 0) continue;
+                double currentTotal = balance.getTotalAllocated() != null ? balance.getTotalAllocated() : 0.0;
+                double currentRem = balance.getRemaining() != null ? balance.getRemaining() : 0.0;
+                Integer maxObj = policy.getLeaveType().getMaxDaysPerYear();
+                if (maxObj != null && maxObj > 0) {
+                    double newTotal = currentTotal + increment;
+                    if (newTotal > maxObj) {
+                        increment = maxObj - currentTotal;
+                        if (increment <= 0) continue;
+                    }
                 }
 
-                balance.setTotalAllocated(balance.getTotalAllocated() + increment);
-                balance.setRemaining(balance.getRemaining() + increment);
-
-                // 🔥 Track accrual
+                balance.setTotalAllocated(currentTotal + increment);
+                balance.setRemaining(currentRem + increment);
                 balance.setLastAccrualDate(today);
 
                 balanceRepo.save(balance);

@@ -36,6 +36,7 @@ public class HolidayUseCase {
 
         return holidayRepo.findAll().stream()
                 .filter(h -> !Boolean.TRUE.equals(h.getIsDeleted()))
+                .filter(h -> !Boolean.FALSE.equals(h.getIsActive()))
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }

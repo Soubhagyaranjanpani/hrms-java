@@ -5,6 +5,7 @@ import com.hrms.task.dto.TaskResponse;
 import com.hrms.task.infrastructure.TaskRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -17,6 +18,7 @@ public class GetAllTasksUseCase {
     private final AccessScopeService scope;
 
     /** Role-scoped: Admin/HR see all, Manager sees own + team's, Employee sees own. */
+    @Transactional(readOnly = true)
     public List<TaskResponse> execute(String email) {
         Employee viewer = scope.currentUser(email);
         return taskRepo.findByIsDeletedFalseAndParentTaskIsNull()

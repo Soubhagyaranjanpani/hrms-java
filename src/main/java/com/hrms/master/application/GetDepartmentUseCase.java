@@ -32,8 +32,10 @@ public class GetDepartmentUseCase {
             res.setId(d.getId());
             res.setCode(d.getCode());
             res.setName(d.getName());
-            res.setBranchId(d.getBranch().getId());
-            res.setBranchName(d.getBranch().getName());
+            if (d.getBranch() != null) {
+                res.setBranchId(d.getBranch().getId());
+                res.setBranchName(d.getBranch().getName());
+            }
             res.setIsActive(d.getIsActive());
             return res;
         }).collect(Collectors.toList());

@@ -7,27 +7,35 @@ import com.hrms.leave.infrastructure.LeaveTypeRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.Locale;
+
 @Service
 @RequiredArgsConstructor
 public class CreateLeaveTypeUseCase {
-    private final InitializeLeaveBalanceForAllEmployeesUseCase initAllUseCase;
 
     private final LeaveTypeRepository repo;
 
     public ApiResponse<String> execute(LeaveType request) {
+        String rawName = request != null && request.getName() != null ? request.getName().trim() : "";
+        if (rawName.isEmpty()) {
+            return ResponseUtils.createFailureResponse(null, null, "Leave type name is required", 400);
+        }
+        if (request.getMaxDaysPerYear() == null || request.getMaxDaysPerYear() < 1 || request.getMaxDaysPerYear() > 365) {
+            return ResponseUtils.createFailureResponse(null, null, "Max days per year must be between 1 and 365", 400);
+        }
 
-        if (repo.existsByName(request.getName())) {
-            return ResponseUtils.createFailureResponse(null,null,"Leave type already exists",400);
+        String normalized = rawName.toUpperCase(Locale.ROOT);
+        if (repo.existsByNameIgnoreCase(normalized)) {
+            return ResponseUtils.createFailureResponse(null, null, "Leave type already exists", 400);
         }
 
         LeaveType type = new LeaveType();
-        type.setName(request.getName().toUpperCase());
+        type.setName(normalized);
         type.setMaxDaysPerYear(request.getMaxDaysPerYear());
-        type.setIsActive(true);
+        type.setIsActive(request.getIsActive() != null ? request.getIsActive() : true);
 
         repo.save(type);
-        initAllUseCase.execute(type);
 
-        return ResponseUtils.createSuccessResponse("Leave type created",null);
+        return ResponseUtils.createSuccessResponse("Leave type created", null);
     }
 }

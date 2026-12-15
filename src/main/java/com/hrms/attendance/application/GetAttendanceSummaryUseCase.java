@@ -79,7 +79,7 @@ public class GetAttendanceSummaryUseCase {
             }
 
             boolean isHoliday = holidays.contains(d);
-            boolean isWeeklyOff = calendarSupport.isWeeklyOff(d, activePolicy);
+            boolean isWeeklyOff = calendarSupport.isWeeklyOff(d, activePolicy, emp);
             Leave leave = leaveByDate.get(d);
 
             if (leave != null) {
@@ -125,7 +125,8 @@ public class GetAttendanceSummaryUseCase {
                 continue;
             }
 
-            if (!d.isAfter(today) && att != null && att.getStatus() == AttendanceStatus.ABSENT) {
+            if ((att != null && att.getStatus() == AttendanceStatus.ABSENT && !d.isAfter(today))
+                    || (att == null && d.isBefore(today))) {
                 res.setAbsentDays(res.getAbsentDays() + 1);
             }
         }

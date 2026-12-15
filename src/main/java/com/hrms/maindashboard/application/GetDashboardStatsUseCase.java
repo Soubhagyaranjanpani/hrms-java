@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -36,6 +37,7 @@ public class GetDashboardStatsUseCase {
     private final PerformanceReviewRepository perfRepo;
     private final AIService aiService;
 
+    @Transactional(readOnly = true)
     public DashboardStatsResponse execute(String principalEmail) {
 
         DashboardStatsResponse r = new DashboardStatsResponse();
@@ -98,6 +100,9 @@ public class GetDashboardStatsUseCase {
         int totalT = 0, pendingT = 0, doneT = 0, draftT = 0, progressT = 0, reviewT = 0, overdueT = 0;
         try {
             Object[] agg = taskRepo.aggregateStats();
+            if (agg != null && agg.length == 1 && agg[0] instanceof Object[] nested) {
+                agg = nested;
+            }
             if (agg != null && agg.length >= 7) {
                 totalT = safe(agg[0]);
                 pendingT = safe(agg[1]);
@@ -142,11 +147,9 @@ public class GetDashboardStatsUseCase {
 
         // Recent 5 tasks
         List<DashboardStatsResponse.RecentTask> recentTasks = allTopLevelTasks.stream()
-                .sorted((t1, t2) -> {
-                    LocalDateTime d1 = t1.getUpdatedAt() != null ? t1.getUpdatedAt() : t1.getCreatedAt();
-                    LocalDateTime d2 = t2.getUpdatedAt() != null ? t2.getUpdatedAt() : t2.getCreatedAt();
-                    return d2.compareTo(d1);
-                })
+                .sorted(Comparator.comparing(
+                        (Task t) -> t.getUpdatedAt() != null ? t.getUpdatedAt() : t.getCreatedAt(),
+                        Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(5)
                 .map(t -> {
                     DashboardStatsResponse.RecentTask rt = new DashboardStatsResponse.RecentTask();
@@ -358,7 +361,7 @@ public class GetDashboardStatsUseCase {
 
             recentReviews.stream()
                     .filter(pr -> pr != null && pr.getEmployee() != null)
-                    .sorted((r1, r2) -> Double.compare(r2.getRating(), r1.getRating()))
+                    .sorted(Comparator.comparing(PerformanceReview::getRating, Comparator.nullsLast(Comparator.reverseOrder())))
                     .forEach(perf -> {
                         Long empId = perf.getEmployee().getId();
                         if (!seenEmployees.contains(empId) && top.size() < 3) {

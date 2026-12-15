@@ -7,11 +7,15 @@ import com.hrms.task.dto.SubmitProofRequest;
 import com.hrms.task.infrastructure.TaskRepository;
 import com.hrms.task.infrastructure.TaskSubmissionRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Objects;
 
 /** Employee submits daily progress / final work with proof. */
 @Service
@@ -61,11 +65,31 @@ public class SubmitTaskProofUseCase {
 
         if (isFinal) progress = 100;
 
+        String normalizedNote = StringUtils.hasText(req.getNote()) ? req.getNote().trim() : null;
+        String normalizedLink = hasLink ? req.getProofLink().trim() : null;
+
+        // Guard against rapid duplicate clicks/retries creating duplicate submissions
+        List<TaskSubmission> recent = submissionRepo.findByTaskOrderBySubmittedAtDesc(task);
+        if (!recent.isEmpty()) {
+            TaskSubmission latest = recent.get(0);
+            if (latest.getStatus() == SubmissionStatus.SUBMITTED
+                    && scope.isSame(latest.getSubmittedBy(), emp)
+                    && latest.getSubmittedAt() != null
+                    && latest.getSubmittedAt().isAfter(now.minusSeconds(15))
+                    && Objects.equals(latest.getProgressPercent(), progress)
+                    && Objects.equals(Boolean.TRUE.equals(latest.getFinalSubmission()), isFinal)
+                    && Objects.equals(latest.getNote() != null ? latest.getNote().trim() : null, normalizedNote)
+                    && Objects.equals(latest.getProofLink(), normalizedLink)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Duplicate submission detected. Please wait before submitting again.");
+            }
+        }
+
         TaskSubmission s = new TaskSubmission();
         s.setTask(task);
         s.setSubmittedBy(emp);
-        s.setNote(req.getNote());
-        s.setProofLink(hasLink ? req.getProofLink().trim() : null);
+        s.setNote(normalizedNote);
+        s.setProofLink(normalizedLink);
         s.setProgressPercent(progress);
         s.setHoursSpent(req.getHoursSpent());
         s.setFinalSubmission(isFinal);

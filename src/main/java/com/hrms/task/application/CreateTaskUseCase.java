@@ -15,6 +15,7 @@ import com.hrms.task.infrastructure.TaskRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -28,9 +29,25 @@ public class CreateTaskUseCase {
     private final DepartmentRepository departmentRepo;
     private final BranchRepository branchRepo;
     private final AccessScopeService accessScope;          // NEW
+    private final TaskLeaveOverlapValidator leaveOverlapValidator;
 
     @Transactional
     public TaskResponse execute(TaskCreateRequest req, String userEmail) {
+        if (req == null) {
+            throw accessScope.badRequest("Task payload is required");
+        }
+        if (!StringUtils.hasText(req.getTitle())) {
+            throw accessScope.badRequest("Task title is required");
+        }
+        if (req.getDueDate() == null) {
+            throw accessScope.badRequest("Task due date is required");
+        }
+        if (req.getStartDate() != null && req.getDueDate().isBefore(req.getStartDate())) {
+            throw accessScope.badRequest("Due date cannot be earlier than start date");
+        }
+        if (req.getAssignedToId() == null) {
+            throw accessScope.badRequest("Assignee is required");
+        }
 
         Employee assignedTo = employeeRepo.findById(req.getAssignedToId())
                 .orElseThrow(() -> new RuntimeException("Employee not found with ID: " + req.getAssignedToId()));
@@ -55,6 +72,10 @@ public class CreateTaskUseCase {
         // NEW ── department-wise: assignee must belong to the chosen department
         if (assignedTo.getDepartment() != null && !assignedTo.getDepartment().getId().equals(dept.getId())) {
             throw accessScope.badRequest("Selected employee does not belong to department " + dept.getName());
+        }
+
+        if (leaveOverlapValidator != null) {
+            leaveOverlapValidator.assertNoApprovedLeaveOverlap(assignedTo, req.getStartDate(), req.getDueDate());
         }
 
         Task task = new Task();
@@ -115,12 +136,12 @@ public class CreateTaskUseCase {
         r.setTags(t.getTags());
 
         if (t.getAssignedTo() != null) {
-            r.setAssignedTo(t.getAssignedTo().getFirstName() + " " + t.getAssignedTo().getLastName());
+            r.setAssignedTo(t.getAssignedTo().getFullName());
             r.setAssignedToId(t.getAssignedTo().getId());
         }
 
         if (t.getAssignedBy() != null) {
-            String fullName = t.getAssignedBy().getFirstName() + " " + t.getAssignedBy().getLastName();
+            String fullName = t.getAssignedBy().getFullName();
             r.setAssignedBy(fullName);
             r.setAssignedById(t.getAssignedBy().getId());
             r.setCreatedByName(fullName);
@@ -151,11 +172,15 @@ public class CreateTaskUseCase {
 
         if (t.getSubtasks() != null && !t.getSubtasks().isEmpty()) {
             r.setSubtasks(t.getSubtasks().stream()
-                    .filter(sub -> !sub.getIsDeleted())
+                    .filter(sub -> sub != null && !Boolean.TRUE.equals(sub.getIsDeleted()))
                     .map(this::mapToResponse)
                     .toList());
         } else {
             r.setSubtasks(List.of());
+        }
+
+        if (leaveOverlapValidator != null) {
+            leaveOverlapValidator.populateOverlapMetadata(t, r);
         }
 
         return r;

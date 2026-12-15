@@ -6,11 +6,13 @@ import com.hrms.leave.domain.Leave;
 import com.hrms.leave.dto.LeaveResponse;
 import com.hrms.leave.infrastructure.LeaveRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -18,26 +20,19 @@ public class GetMyLeavesUseCase {
 
     private final EmployeeRepository employeeRepo;
     private final LeaveRepository leaveRepo;
+    private final LeaveResponseMapper mapper;
 
+    @Transactional(readOnly = true)
     public List<LeaveResponse> execute(Principal principal) {
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
 
         Employee emp = employeeRepo.findByEmail(principal.getName())
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .filter(e -> !Boolean.TRUE.equals(e.getIsDeleted()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
-        List<Leave> leaves = leaveRepo.findByEmployeeIdAndIsDeletedFalse(emp.getId());
-
-        return leaves.stream().map(this::map).collect(Collectors.toList());
-    }
-
-    private LeaveResponse map(Leave l) {
-        LeaveResponse res = new LeaveResponse();
-        res.setLeaveId(l.getId());
-        res.setEmployeeName(l.getEmployee().getFirstName());
-        res.setLeaveType(l.getLeaveType().getName());
-        res.setStartDate(l.getStartDate());
-        res.setEndDate(l.getEndDate());
-        res.setTotalDays(l.getTotalDays());
-        res.setStatus(l.getStatus());
-        return res;
+        List<Leave> leaves = leaveRepo.findByEmployeeIdAndIsDeletedFalseOrderByCreatedAtDescIdDesc(emp.getId());
+        return mapper.toResponseList(leaves, emp);
     }
 }

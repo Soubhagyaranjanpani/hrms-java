@@ -94,11 +94,11 @@ public class AttendancePolicyEngine {
                 : DEFAULT_HALF_DAY_HOURS;
         double effectiveHalfDay = Math.min(policyHalfDay, effectiveFullDay);
 
-        // Mandatory business rule: check-in opens exactly 60 minutes before assigned shift start
-        int checkInBeforeMinutes = REQUIRED_CHECK_IN_BEFORE_MINUTES;
+        int checkInBeforeMinutes = (policy != null && policy.getCheckInBeforeMinutes() != null && policy.getCheckInBeforeMinutes() >= 0)
+                ? policy.getCheckInBeforeMinutes()
+                : REQUIRED_CHECK_IN_BEFORE_MINUTES;
 
-        // Early checkout is allowed at any time after check-in; status is driven by effective working hours
-        boolean enforceCheckOut = false;
+        boolean enforceCheckOut = policy != null && Boolean.TRUE.equals(policy.getEnforceCheckOutAfterShift());
 
         int checkOutGraceMinutes = (policy != null && policy.getCheckOutGraceMinutes() != null)
                 ? Math.max(0, policy.getCheckOutGraceMinutes())
@@ -216,7 +216,20 @@ public class AttendancePolicyEngine {
             );
         }
 
-        // Checkout is permitted at any time after check-in; working hours & policy thresholds govern final status
+        if (rules.enforceCheckOutAfterShift() && shiftEndDt != null) {
+            LocalDateTime allowedOutFrom = shiftEndDt.minusMinutes(Math.max(0, rules.checkOutGraceMinutes()));
+            if (now.isBefore(allowedOutFrom)) {
+                return new PunchWindowDecision(
+                        false,
+                        "Check-out is enforced after shift end (" + allowedOutFrom.toLocalTime().format(HH_MM) + "). Early checkout is not permitted.",
+                        attendanceDate,
+                        shiftStartDt,
+                        shiftEndDt
+                );
+            }
+        }
+
+        // Checkout permitted once checked in when shift-end lock is disabled or window has opened
         return new PunchWindowDecision(true, "OK", attendanceDate, shiftStartDt, shiftEndDt);
     }
 
@@ -423,6 +436,16 @@ public class AttendancePolicyEngine {
             return false;
         }
         return checkInDt.isAfter(shiftStartDt.plusMinutes(Math.max(0, graceMinutes)));
+    }
+
+    public long calculateMinutesAfterShiftStart(LocalDate attDate, LocalTime checkInTime, EffectiveRules rules) {
+        if (checkInTime == null || rules == null) {
+            return 0L;
+        }
+        LocalDate effectiveDate = attDate != null ? attDate : LocalDate.now();
+        LocalDateTime checkInDt = resolveCheckInDateTime(effectiveDate, checkInTime, rules);
+        LocalDateTime shiftStartDt = resolveShiftWindowBounds(effectiveDate, rules)[0];
+        return Math.max(0L, Duration.between(shiftStartDt, checkInDt).toMinutes());
     }
 
     public boolean isLateArrival(LocalTime checkIn, LocalTime shiftStart, int graceMinutes, boolean isOvernight) {

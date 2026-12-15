@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import java.util.Arrays;
 
 public enum TaskStatus {
+    DRAFT("Draft"),
     PENDING_APPROVAL("Pending Approval"),
     IN_PROGRESS("In Progress"),
     IN_REVIEW("In Review"),
@@ -27,6 +28,7 @@ public enum TaskStatus {
 
     // Valid transitions from each status
     private static final Map<TaskStatus, Set<TaskStatus>> VALID_TRANSITIONS = Map.of(
+            DRAFT, Set.of(PENDING_APPROVAL, IN_PROGRESS, REJECTED, CHANGE_REQUESTED),
             PENDING_APPROVAL, Set.of(IN_PROGRESS, REJECTED, CHANGE_REQUESTED),
             IN_PROGRESS, Set.of(IN_REVIEW, COMPLETED),
             IN_REVIEW, Set.of(IN_PROGRESS, COMPLETED, CHANGE_REQUESTED),

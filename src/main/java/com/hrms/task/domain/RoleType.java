@@ -1,16 +1,23 @@
 package com.hrms.task.domain;
 
+import java.util.Locale;
+
 public enum RoleType {
     ADMIN, HR, MANAGER, EMPLOYEE;
 
-    /** Accepts "ADMIN", "ROLE_ADMIN", "admin", an enum, etc. Unknown values become EMPLOYEE. */
+    /** Accepts "ADMIN", "ROLE_ADMIN", "Super Admin", "Administrator", etc. Unknown values become EMPLOYEE. */
     public static RoleType from(Object raw) {
         if (raw == null) return EMPLOYEE;
-        String v = String.valueOf(raw).trim().toUpperCase().replace("ROLE_", "");
-        return switch (v) {
-            case "ADMIN", "SUPER_ADMIN" -> ADMIN;   // your DB value "Admin" works (upper-cased)
-            case "HR" -> HR;
-            case "MANAGER" -> MANAGER;
+        String s = String.valueOf(raw).trim().toUpperCase(Locale.ROOT);
+        if (s.startsWith("ROLE_")) {
+            s = s.substring(5);
+        }
+        String normalized = s.replaceAll("[\\s_-]+", "");
+        return switch (normalized) {
+            case "ADMIN", "ADMINISTRATOR", "SUPERADMIN" -> ADMIN;
+            case "HR", "HUMANRESOURCE", "HUMANRESOURCES", "HROFFICER", "HRMANAGER" -> HR;
+            case "MANAGER", "TEAMLEAD", "TEAMLEADER", "REPORTINGMANAGER",
+                 "PROJECTMANAGER", "DEPARTMENTMANAGER", "LINEMANAGER", "SUPERVISOR" -> MANAGER;
             default -> EMPLOYEE;
         };
     }
