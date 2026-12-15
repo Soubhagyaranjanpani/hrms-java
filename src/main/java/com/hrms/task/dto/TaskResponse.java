@@ -1,7 +1,6 @@
 package com.hrms.task.dto;
 
 import lombok.Data;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -44,9 +43,4 @@ public class TaskResponse {
     private List<CommentResponse> comments;
     private List<TaskResponse> subtasks;
     private ChangeRequestResponse changeRequest;
-
-    private Boolean hasApprovedLeaveOverlap;
-    private Double approvedLeaveOverlapDays;
-    private String approvedLeaveOverlapSummary;
-    private List<LocalDate> approvedLeaveOverlapDates;
 }

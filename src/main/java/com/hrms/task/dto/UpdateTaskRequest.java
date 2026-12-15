@@ -17,7 +17,6 @@ public class UpdateTaskRequest {
     private Long assignedToId;
     private Long departmentId;
     private Long branchId;          // if your system has branches
-    private LocalDateTime startDate;
     private LocalDateTime dueDate;
     private String effort;
     private String tags;

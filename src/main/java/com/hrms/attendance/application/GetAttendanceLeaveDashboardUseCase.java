@@ -78,18 +78,14 @@ public class GetAttendanceLeaveDashboardUseCase {
             Leave leave = leaveByDate.get(currentDate);
             Attendance att = attendanceMap.get(currentDate);
 
-            if (employee.getJoiningDate() != null
-                    && currentDate.isBefore(employee.getJoiningDate())
-                    && (att == null || att.getCheckIn() == null)) {
-                res.setStatus("PENDING");
-            } else if (leave != null && !calendarSupport.isHalfDayLeave(leave)) {
+            if (leave != null && !calendarSupport.isHalfDayLeave(leave)) {
                 res.setStatus("LEAVE");
                 if (leave.getLeaveType() != null) {
                     res.setLeaveType(leave.getLeaveType().getName());
                 }
             } else if (holidays.contains(currentDate)) {
                 res.setStatus("HOLIDAY");
-            } else if (calendarSupport.isWeeklyOff(currentDate, activePolicy, employee)) {
+            } else if (calendarSupport.isWeeklyOff(currentDate, activePolicy)) {
                 res.setStatus("WEEKEND");
             } else if (leave != null) {
                 // Approved half-day leave
@@ -110,7 +106,9 @@ public class GetAttendanceLeaveDashboardUseCase {
             } else if (!currentDate.isAfter(today) && att != null && att.getStatus() == AttendanceStatus.ABSENT) {
                 res.setStatus(AttendanceStatus.ABSENT.name());
                 res.setWorkingHours(att.getWorkingHours());
-            } else if (currentDate.isAfter(today) || currentDate.equals(today)) {
+            } else if (currentDate.isAfter(today)
+                    || currentDate.equals(today)
+                    || (employee.getJoiningDate() != null && currentDate.isBefore(employee.getJoiningDate()))) {
                 res.setStatus("PENDING");
             } else {
                 res.setStatus("ABSENT");

@@ -150,17 +150,14 @@ public class ShiftPolicyService {
 
     @Transactional(readOnly = true)
     public ShiftPolicySettingsDTO getShiftSettings() {
+        // Mandatory rule: check-in always opens 60 minutes before assigned shift start
         int inMins = DEFAULT_CHECK_IN_BEFORE_MINUTES;
-        boolean enforce = fallbackEnforceCheckOutAfterShift;
+        boolean enforce = false;
         int grace = fallbackCheckOutGraceMinutes;
 
         Optional<AttendancePolicy> optPolicy = policyRepo.findFirstByIsActiveTrueOrderByIdDesc();
         if (optPolicy.isPresent()) {
             AttendancePolicy p = optPolicy.get();
-            if (p.getCheckInBeforeMinutes() != null && p.getCheckInBeforeMinutes() >= 0) {
-                inMins = p.getCheckInBeforeMinutes();
-            }
-            enforce = Boolean.TRUE.equals(p.getEnforceCheckOutAfterShift());
             if (p.getCheckOutGraceMinutes() != null) {
                 grace = Math.max(0, p.getCheckOutGraceMinutes());
             } else if (p.getGraceMinutes() != null) {
@@ -239,10 +236,7 @@ public class ShiftPolicyService {
 
     @Transactional(readOnly = true)
     public int getCheckInBeforeMinutes() {
-        return policyRepo.findFirstByIsActiveTrueOrderByIdDesc()
-                .map(AttendancePolicy::getCheckInBeforeMinutes)
-                .filter(v -> v >= 0)
-                .orElse(fallbackCheckInBeforeMinutes);
+        return DEFAULT_CHECK_IN_BEFORE_MINUTES;
     }
 
     @Transactional(readOnly = true)

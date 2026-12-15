@@ -1,16 +1,7 @@
 package com.hrms.leave.domain;
 
-import com.hrms.leave.domain.enums.LeaveAllocationMethod;
 import com.hrms.leave.domain.enums.LeaveExpiryType;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import lombok.Data;
 
 @Entity
@@ -25,30 +16,32 @@ public class LeavePolicy {
     @ManyToOne
     private LeaveType leaveType;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "allocation_method", length = 32)
-    private LeaveAllocationMethod allocationMethod;
-
+    // Basic rules
     private Boolean carryForwardAllowed;
     private Integer maxCarryForwardDays;
 
     @Enumerated(EnumType.STRING)
     private LeaveExpiryType expiryType;
 
+    // Accrual
     private Boolean accrualEnabled;
     private Integer accrualPerMonth;
 
+    // Approval
     private Boolean requiresApproval;
     private Integer maxApprovalLevels;
 
+    // Advanced Config Flags (🔥 IMPORTANT)
     private Boolean sandwichPolicyEnabled;
     private Boolean holidayIncludedInLeave;
     private Boolean weekendIncludedInLeave;
 
     private Boolean allowHalfDay;
     private Boolean allowBackdatedLeave;
+
     private Integer maxLeaveDaysPerRequest;
-    private Boolean documentRequired;
+
+    private Boolean documentRequired; // e.g. medical certificate
 
     private Boolean isActive = true;
 }

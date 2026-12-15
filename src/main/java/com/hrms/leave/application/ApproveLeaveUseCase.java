@@ -1,38 +1,24 @@
 package com.hrms.leave.application;
 
-import com.hrms.attendance.domain.Attendance;
-import com.hrms.attendance.domain.AttendanceStatus;
-import com.hrms.attendance.infrastructure.AttendanceRepository;
 import com.hrms.audit.application.AuditLogService;
 import com.hrms.employee.domain.Employee;
 import com.hrms.employee.infrastructure.EmployeeRepository;
-import com.hrms.leave.domain.Leave;
-import com.hrms.leave.domain.LeaveApprovalConfig;
-import com.hrms.leave.domain.LeaveApprovalHistory;
-import com.hrms.leave.domain.LeaveBalance;
-import com.hrms.leave.domain.LeavePolicy;
-import com.hrms.leave.domain.LeaveType;
-import com.hrms.leave.domain.enums.ApprovalRoleType;
+import com.hrms.attendance.domain.Attendance;
+import com.hrms.attendance.domain.AttendanceStatus;
+import com.hrms.attendance.infrastructure.AttendanceRepository;
+import com.hrms.leave.domain.*;
 import com.hrms.leave.domain.enums.LeaveStatus;
 import com.hrms.leave.dto.LeaveApprovalRequest;
 import com.hrms.leave.engine.ApproverResolver;
-import com.hrms.leave.engine.LeavePolicyEngine;
-import com.hrms.leave.infrastructure.LeaveApprovalConfigRepository;
-import com.hrms.leave.infrastructure.LeaveApprovalHistoryRepository;
-import com.hrms.leave.infrastructure.LeaveBalanceRepository;
-import com.hrms.leave.infrastructure.LeavePolicyRepository;
-import com.hrms.leave.infrastructure.LeaveRepository;
+import com.hrms.leave.infrastructure.*;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -46,92 +32,57 @@ public class ApproveLeaveUseCase {
     private final LeaveApprovalConfigRepository configRepo;
     private final AttendanceRepository attendanceRepo;
     private final ApproverResolver approverResolver;
-    private final LeavePolicyEngine policyEngine;
     private final AuditLogService auditLogService;
-    private final LeaveScopeHelper scopeHelper;
 
     @Transactional
     public String execute(LeaveApprovalRequest request, Principal principal) {
-        if (principal == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please log in to approve leave");
-        }
-        Employee approver = employeeRepo.findByEmail(principal.getName())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Approver not found"));
 
-        if (scopeHelper.isAdmin(approver)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Admin access is read-only; Admins cannot approve leave requests");
-        }
-
-        if (request == null || request.getLeaveId() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Leave ID is required");
-        }
-
-        Leave leave = leaveRepo.findByIdForUpdate(request.getLeaveId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Leave not found"));
-
-        if (Boolean.TRUE.equals(leave.getIsDeleted())) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Leave request was deleted");
-        }
-
-        if (leave.getEmployee() != null && scopeHelper.isSameEmployee(approver, leave.getEmployee())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "You cannot approve your own leave request");
-        }
+        // 🔥 1. Fetch Leave
+        Leave leave = leaveRepo.findById(request.getLeaveId())
+                .orElseThrow(() -> new RuntimeException("Leave not found"));
 
         LeaveStatus oldStatus = leave.getStatus();
 
+        // 🔥 2. Fetch Approver (from token)
+        Employee approver = employeeRepo.findByEmail(principal.getName())
+                .orElseThrow(() -> new RuntimeException("Approver not found"));
+
+        // 🔥 3. Validate status (multi-level safe)
         if (!(LeaveStatus.PENDING.equals(leave.getStatus())
                 || LeaveStatus.PENDING_L2.equals(leave.getStatus()))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Leave request has already been processed");
+            throw new RuntimeException("Leave already processed");
         }
 
-        Employee effectiveApprover = leave.getCurrentApprover();
-        if (effectiveApprover == null
-                && LeaveStatus.PENDING.equals(leave.getStatus())
-                && leave.getEmployee() != null) {
-            Employee reportingManager = leave.getEmployee().getManager();
-            if (reportingManager != null
-                    && !Boolean.TRUE.equals(reportingManager.getIsDeleted())
-                    && !Boolean.FALSE.equals(reportingManager.getIsActive())) {
-                effectiveApprover = reportingManager;
-            }
+        // 🔥 4. Authorization check
+        if (leave.getCurrentApprover() != null &&
+                !leave.getCurrentApprover().getId().equals(approver.getId())) {
+            throw new RuntimeException("Not authorized to approve");
         }
 
-        if (effectiveApprover == null || effectiveApprover.getId() == null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "This pending leave request has no assigned approver. Report it to HR/Admin for resolution");
-        }
-
-        if (!effectiveApprover.getId().equals(approver.getId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "You are not authorized to approve this leave request");
-        }
-
-        LeavePolicy activePolicy = policyRepo.findByLeaveTypeAndIsActiveTrue(leave.getLeaveType()).orElse(null);
-
+        // 🔥 5. Fetch approval configs
         List<LeaveApprovalConfig> configs =
                 configRepo.findByLeaveTypeAndIsActiveTrueOrderByLevelAsc(leave.getLeaveType());
-        boolean hasTwoStageManagerToHr = configs.size() >= 2
-                && configs.get(0).getRoleType() == ApprovalRoleType.MANAGER
-                && configs.get(1).getRoleType() == ApprovalRoleType.HR;
-        if (!hasTwoStageManagerToHr) {
-            configs = defaultApprovalConfigs(leave.getLeaveType(), activePolicy);
+
+        if (configs.isEmpty()) {
+            throw new RuntimeException("Approval config not defined");
         }
 
-        int currentLevel = leave.getCurrentApprovalLevel() != null ? leave.getCurrentApprovalLevel() : 1;
+        int currentLevel = leave.getCurrentApprovalLevel();
 
         LeaveApprovalConfig currentConfig = configs.stream()
                 .filter(c -> c.getLevel().equals(currentLevel))
                 .findFirst()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Invalid approval level configuration"));
+                .orElseThrow(() -> new RuntimeException("Invalid approval level config"));
 
+        // 🔥 6. Prevent duplicate approval
         boolean alreadyApproved = historyRepo.existsByLeaveAndApproverAndLevel(
                 leave, approver, currentLevel);
+
         if (alreadyApproved) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Already approved at this level");
+            throw new RuntimeException("Already approved at this level");
         }
 
+        // 🔥 7. Save approval history
         LeaveApprovalHistory history = new LeaveApprovalHistory();
         history.setLeave(leave);
         history.setApprover(approver);
@@ -139,51 +90,78 @@ public class ApproveLeaveUseCase {
         history.setStatus(LeaveStatus.APPROVED);
         history.setRemarks(request.getRemarks());
         history.setActionAt(LocalDateTime.now());
+
         historyRepo.save(history);
 
+        // 🔥 8. Determine next level
         int nextLevel = currentLevel + 1;
+
         LeaveApprovalConfig nextConfig = configs.stream()
                 .filter(c -> c.getLevel().equals(nextLevel))
                 .findFirst()
                 .orElse(null);
 
         if (nextConfig != null) {
-            Employee nextApprover = approverResolver.resolveNextApprover(leave, nextConfig);
+
+            // 🔥 Resolve next approver
+            Employee nextApprover =
+                    approverResolver.resolveNextApprover(leave, nextConfig);
+
             if (nextApprover == null) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "Next approver not found for level " + nextLevel);
+                throw new RuntimeException("Next approver not found for level " + nextLevel);
             }
 
+            // 🔥 Move to next level
             leave.setCurrentApprovalLevel(nextLevel);
             leave.setCurrentApprover(nextApprover);
-            leave.setStatus(LeaveStatus.PENDING_L2);
+            leave.setStatus(LeaveStatus.PENDING_L2); // 🔥 IMPORTANT
+
         } else {
+
+            // ✅ FINAL APPROVAL
             leave.setStatus(LeaveStatus.APPROVED);
             leave.setCurrentApprover(null);
 
+            // 🔥 Deduct balance (LOCKED)
             LeaveBalance balance = balanceRepo.findForUpdate(
                     leave.getEmployee(),
                     leave.getLeaveType(),
                     leave.getStartDate().getYear()
-            ).orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Leave balance not found"));
+            ).orElseThrow(() -> new RuntimeException("Leave balance not found"));
 
-            double currentUsed = balance.getUsed() != null ? balance.getUsed() : 0.0;
-            double currentRemaining = balance.getRemaining() != null ? balance.getRemaining() : 0.0;
-            double daysToDeduct = leave.getTotalDays() != null ? leave.getTotalDays() : 0.0;
-
-            if (currentRemaining < daysToDeduct) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Insufficient leave balance at approval time");
+            if (balance.getRemaining() < leave.getTotalDays()) {
+                throw new RuntimeException("Insufficient balance at approval time");
             }
 
-            balance.setUsed(currentUsed + daysToDeduct);
-            balance.setRemaining(currentRemaining - daysToDeduct);
+            balance.setUsed(balance.getUsed() + leave.getTotalDays());
+            balance.setRemaining(balance.getRemaining() - leave.getTotalDays());
+
             balanceRepo.save(balance);
 
-            syncAttendanceOnApproval(leave, activePolicy, approver.getEmail());
+            // 🔥 MARK ATTENDANCE
+            LocalDate date = leave.getStartDate();
+
+            while (!date.isAfter(leave.getEndDate())) {
+
+                Attendance att = attendanceRepo
+                        .findByEmployeeAndDate(leave.getEmployee(), date)
+                        .orElse(new Attendance());
+
+                att.setEmployee(leave.getEmployee());
+                att.setDate(date);
+                att.setStatus(AttendanceStatus.LEAVE);
+                att.setIsManualEntry(true);
+
+                attendanceRepo.save(att);
+
+                date = date.plusDays(1);
+            }
         }
 
+        // 🔥 9. Save leave
         leaveRepo.save(leave);
 
+        // 🔥 10. Audit
         auditLogService.log(
                 "LEAVE",
                 leave.getId(),
@@ -193,57 +171,6 @@ public class ApproveLeaveUseCase {
                 leave.getStatus()
         );
 
-        return nextConfig != null
-                ? "Leave approved at Level " + currentLevel + " and forwarded to HR"
-                : "Leave approved successfully";
-    }
-
-    private void syncAttendanceOnApproval(Leave leave, LeavePolicy policy, String actorEmail) {
-        Set<LocalDate> chargeableDates = policyEngine.resolveChargeableDates(leave, policy);
-        boolean halfDay = Boolean.TRUE.equals(leave.getIsHalfDay());
-
-        for (LocalDate date : chargeableDates) {
-            Attendance att = attendanceRepo
-                    .findByEmployeeAndDateForUpdate(leave.getEmployee(), date)
-                    .orElse(null);
-
-            if (att != null && !Boolean.TRUE.equals(att.getIsDeleted()) && att.getCheckIn() != null) {
-                // Preserve existing punch records (checkIn, checkOut, workingHours, late/early flags).
-                if (halfDay) {
-                    att.setStatus(AttendanceStatus.HALF_DAY);
-                    att.setUpdatedBy(actorEmail);
-                    attendanceRepo.save(att);
-                }
-                continue;
-            }
-
-            Attendance target = att != null ? att : new Attendance();
-            target.setEmployee(leave.getEmployee());
-            target.setDate(date);
-            target.setStatus(halfDay ? AttendanceStatus.HALF_DAY : AttendanceStatus.LEAVE);
-            target.setIsManualEntry(true);
-            target.setIsDeleted(false);
-            if (target.getId() == null) {
-                target.setCreatedBy(actorEmail);
-            } else {
-                target.setUpdatedBy(actorEmail);
-            }
-            attendanceRepo.save(target);
-        }
-    }
-
-    private List<LeaveApprovalConfig> defaultApprovalConfigs(LeaveType leaveType, LeavePolicy policy) {
-        LeaveApprovalConfig level1 = new LeaveApprovalConfig();
-        level1.setLeaveType(leaveType);
-        level1.setLevel(1);
-        level1.setRoleType(ApprovalRoleType.MANAGER);
-        level1.setIsActive(true);
-
-        LeaveApprovalConfig level2 = new LeaveApprovalConfig();
-        level2.setLeaveType(leaveType);
-        level2.setLevel(2);
-        level2.setRoleType(ApprovalRoleType.HR);
-        level2.setIsActive(true);
-        return List.of(level1, level2);
+        return "Leave approved successfully";
     }
 }

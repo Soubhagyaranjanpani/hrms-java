@@ -100,7 +100,7 @@ public class ShiftController {
      * Strictly restricted to HR and Admin roles.
      */
     @PostMapping("/settings")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin','ROLE_HR','HR','Hr','ROLE_Hr')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
     public ApiResponse<ShiftPolicySettingsDTO> updateShiftSettings(@RequestBody ShiftPolicySettingsDTO dto) {
         return ResponseUtils.createSuccessResponse(
                 shiftPolicyService.updateShiftSettings(dto),

@@ -1,6 +1,5 @@
 package com.hrms.leave.dto;
 
-import com.hrms.leave.domain.enums.LeaveAllocationMethod;
 import com.hrms.leave.domain.enums.LeaveExpiryType;
 import lombok.Data;
 
@@ -8,10 +7,10 @@ import lombok.Data;
 public class LeavePolicyRequest {
 
     private Long leaveTypeId;
-    private LeaveAllocationMethod allocationMethod;
 
     private Boolean carryForwardAllowed;
     private Integer maxCarryForwardDays;
+
     private LeaveExpiryType expiryType;
 
     private Boolean accrualEnabled;
@@ -26,7 +25,9 @@ public class LeavePolicyRequest {
 
     private Boolean allowHalfDay;
     private Boolean allowBackdatedLeave;
+
     private Integer maxLeaveDaysPerRequest;
+
     private Boolean documentRequired;
 
     private Boolean isActive;

@@ -34,12 +34,6 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
             TaskStatus status
     );
 
-    Long countByAssignedToIdAndDueDateBeforeAndStatusNotInAndIsDeletedFalse(
-            Long employeeId,
-            java.time.LocalDateTime now,
-            List<TaskStatus> excludedStatuses
-    );
-
     // ─── FIXED: removed MONTH(updatedAt) filter that was causing 0 counts ───
     // Also removed CURRENT_DATE comparison with LocalDateTime dueDate (type mismatch)
     @Query("""

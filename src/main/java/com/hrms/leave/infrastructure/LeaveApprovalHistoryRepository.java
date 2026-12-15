@@ -14,8 +14,4 @@ public interface LeaveApprovalHistoryRepository extends JpaRepository<LeaveAppro
             Employee approver,
             Integer level
     );
-
-    List<LeaveApprovalHistory> findByLeaveOrderByActionAtDesc(Leave leave);
-
-    List<LeaveApprovalHistory> findByLeaveIn(List<Leave> leaves);
 }

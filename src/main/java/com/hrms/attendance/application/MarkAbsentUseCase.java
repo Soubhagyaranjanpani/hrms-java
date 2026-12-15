@@ -45,10 +45,7 @@ public class MarkAbsentUseCase {
         LocalDate today = nowDt.toLocalDate();
 
         AttendancePolicy activePolicy = policyService.findActiveOptional().orElse(null);
-        boolean rotationalPolicy = activePolicy != null
-                && activePolicy.getWeeklyOffPolicy() != null
-                && "ROTATIONAL".equalsIgnoreCase(activePolicy.getWeeklyOffPolicy().trim());
-        if (!rotationalPolicy && calendarSupport.isWeeklyOff(today, activePolicy)) {
+        if (calendarSupport.isWeeklyOff(today, activePolicy)) {
             log.info("MarkAbsentUseCase skipped: {} is configured as weekly off", today);
             return;
         }
@@ -85,9 +82,6 @@ public class MarkAbsentUseCase {
                 continue;
             }
             if (existingEmployeeIds.contains(emp.getId())) {
-                continue;
-            }
-            if (calendarSupport.isWeeklyOff(today, activePolicy, emp)) {
                 continue;
             }
             if (calendarSupport.isHolidayForEmployee(emp, today, todayHolidays)) {
