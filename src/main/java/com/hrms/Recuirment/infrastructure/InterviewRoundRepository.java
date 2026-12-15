@@ -12,4 +12,7 @@ public interface InterviewRoundRepository extends JpaRepository<InterviewRound,L
     boolean existsByRoundCode(String roundCode);
 
     boolean existsByRoundSequence(String roundSequence);
+
+    boolean existsByRoundSequenceAndIdNot(String roundSequence, Long id);
+    boolean existsByRoundCodeAndIdNot(String roundCode, Long id);
 }

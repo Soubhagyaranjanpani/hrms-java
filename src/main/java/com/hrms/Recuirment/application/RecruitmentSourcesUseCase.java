@@ -10,6 +10,8 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 
 import java.util.List;
+import java.util.Optional;
+
 @Service
 public class RecruitmentSourcesUseCase {
 
@@ -26,7 +28,7 @@ public class RecruitmentSourcesUseCase {
     }
 
     // CREATE
-    public RecruitmentSources createRecruitmentSource(
+    public RecruitmentSourcesResponse createRecruitmentSource(
             RecruitmentSourcesReq recruitmentSources) {
 
         RecruitmentSources obj = new RecruitmentSources();
@@ -51,7 +53,11 @@ public class RecruitmentSourcesUseCase {
         obj.setCreatedAt(LocalDateTime.now());
         obj.setCreatedBy("SYSTEM");
 
-        return recruitmentSourceRepository.save(obj);
+        //return recruitmentSourceRepository.save(obj);
+        RecruitmentSources saved =
+                recruitmentSourceRepository.save(obj);
+
+        return todto(saved);
     }
 
     // GET ALL
@@ -67,8 +73,9 @@ public class RecruitmentSourcesUseCase {
         res.setSourceName(recruitmentSources.getSourceName());
         res.setDescription(recruitmentSources.getDescription());
         res.setDisplaySequence(recruitmentSources.getDisplaySequence());
-        res.setCategoryName(recruitmentSources.getCategory().getName());
         res.setCategoryId(recruitmentSources.getCategory().getId());
+        res.setCategoryName(recruitmentSources.getCategory().getName());
+        //res.setCategoryId(recruitmentSources.getCategory().getId());
         res.setStatus(recruitmentSources.getStatus());
         return res;
     }
@@ -88,9 +95,9 @@ public class RecruitmentSourcesUseCase {
 
 
     // UPDATE
-    public RecruitmentSources updateRecruitmentSource(
+    public RecruitmentSourcesResponse updateRecruitmentSource(
             Long id,
-            RecruitmentSources recruitmentSources) {
+            RecruitmentSourcesReq recruitmentSources) {
 
         RecruitmentSources existing =
                 recruitmentSourceRepository.findById(id)
@@ -99,12 +106,26 @@ public class RecruitmentSourcesUseCase {
                                         "Recruitment Source not found"));
 
         existing.setSourceName(recruitmentSources.getSourceName());
-        existing.setCategory(recruitmentSources.getCategory());
+
+//        Optional<SourceCategory> sc = sourceCategoryRepository.findById(recruitmentSources.getCategory());
+//        existing.setCategory(sc.get());
+        SourceCategory sourceCategory =
+                sourceCategoryRepository.findById(recruitmentSources.getCategory())
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "Source Category not found with id: "
+                                                + recruitmentSources.getCategory()));
+
+        existing.setCategory(sourceCategory);
         existing.setDescription(recruitmentSources.getDescription());
         existing.setDisplaySequence(
                 recruitmentSources.getDisplaySequence());
 
-        return recruitmentSourceRepository.save(existing);
+        //return recruitmentSourceRepository.save(existing);
+        RecruitmentSources saved =
+                recruitmentSourceRepository.save(existing);
+
+        return todto(saved);
     }
 
     // STATUS CHANGE

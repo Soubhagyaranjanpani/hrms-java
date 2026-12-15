@@ -19,8 +19,20 @@ public class InterviewPanelResponse {
     private String status;
     private String lastChangeBy;
     private LocalDateTime lastChangeAt;
+
+    // Department
     private Long departmentId;
+    private String departmentName;
+
+    // Primary Interviewer
     private Long primaryInterviewerId;
+    private String primaryInterviewerName;
+
+    // Secondary Interviewer
     private Long secondaryInterviewerId;
+    private String secondaryInterviewerName;
+
+    // Panel Members
     private List<Long> panelMembersIds;
+    private List<String> panelMembersNames;
 }

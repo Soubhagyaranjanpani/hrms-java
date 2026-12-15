@@ -8,114 +8,129 @@ import com.hrms.Recuirment.infrastructure.InterviewModeRepository;
 import com.hrms.Recuirment.infrastructure.InterviewTypeRepository;
 import com.hrms.common.utils.CurrentUser;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
 public class InterviewTypeUseCase {
-    @Autowired
-    private InterviewTypeRepository interviewTypeRepository;
-    @Autowired
-    private InterviewModeRepository interviewModeRepository;
-    @Autowired
-    private CurrentUser currentUser;
 
-    public String saveInterviewType(InterviewTypeReq createReq) {
-        InterviewMode interviewMode = interviewModeRepository.findById(createReq.getInterviewModeId())
-                            .orElseThrow(() -> new RuntimeException("interviewMode not found"));
+    private final InterviewTypeRepository interviewTypeRepository;
+    private final InterviewModeRepository interviewModeRepository;
+    private final CurrentUser currentUser;
+
+    // ============================================
+    // CREATE
+    // ============================================
+    @Transactional
+    public InterviewTypeResponse saveInterviewType(InterviewTypeReq createReq) {
+        InterviewMode interviewMode = interviewModeRepository
+                .findById(createReq.getInterviewModeId())
+                .orElseThrow(() -> new RuntimeException(
+                        "interviewMode not found: " + createReq.getInterviewModeId()));
+
         InterviewType createObj = new InterviewType();
         createObj.setInterviewTypeCode(createReq.getInterviewTypeCode());
         createObj.setInterviewTypeName(createReq.getInterviewTypeName());
         createObj.setDescription(createReq.getDescription());
         createObj.setStatus("y");
         createObj.setInterviewMode(interviewMode);
-        createObj.setCreatedAt(LocalDateTime.now());
         createObj.setCreatedBy(currentUser.getEmployee().getFirstName());
-        InterviewType save = interviewTypeRepository.save(createObj);
-        return "InterviewType save successfully";
+        // createdAt is auto-filled by @CreationTimestamp
+
+        InterviewType saved = interviewTypeRepository.save(createObj);
+        return todto(saved);
     }
 
+    // ============================================
+    // READ — ALL
+    // ============================================
+    @Transactional(readOnly = true)
     public List<InterviewTypeResponse> getAllInterviewType() {
-        List<InterviewTypeResponse> interviewTypeList = interviewTypeRepository.findAll().stream().map(this::todto).toList();
-        return interviewTypeList;
+        return interviewTypeRepository.findAll()
+                .stream()
+                .map(this::todto)
+                .toList();
     }
 
+    // ============================================
+    // READ — BY MODE
+    // ============================================
+    @Transactional(readOnly = true)
     public List<InterviewTypeResponse> getInterviewTypeByInterviewMode(Long id) {
-        List<InterviewTypeResponse> interviewType = interviewTypeRepository.findByInterviewModeId(id).stream().map(this::todto).toList();
-        return interviewType;
+        return interviewTypeRepository.findByInterviewModeId(id)
+                .stream()
+                .map(this::todto)
+                .toList();
     }
 
+    // ============================================
+    // UPDATE
+    // ============================================
+    @Transactional
     public InterviewTypeResponse updateInterviewTypeById(Long id, InterviewTypeReq updatedData) {
         InterviewType existingData = interviewTypeRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("interviewType not found " + id));
+                .orElseThrow(() -> new RuntimeException("interviewType not found: " + id));
 
-        if (existingData != null) {
-            // update basic fields
-            existingData.setInterviewTypeCode(updatedData.getInterviewTypeCode());
-            existingData.setInterviewTypeName(updatedData.getInterviewTypeName());
-            existingData.setDescription(updatedData.getDescription());
-            existingData.setStatus(updatedData.getStatus());
+        existingData.setInterviewTypeCode(updatedData.getInterviewTypeCode());
+        existingData.setInterviewTypeName(updatedData.getInterviewTypeName());
+        existingData.setDescription(updatedData.getDescription());
+        existingData.setStatus(updatedData.getStatus());
 
-            // Use updatedData.getInterviewModeId() instead of id!
-            InterviewMode interviewMode = interviewModeRepository.findById(updatedData.getInterviewModeId())
-                    .orElseThrow(() ->
-                            new RuntimeException("interviewMode not found " + updatedData.getInterviewModeId()));
+        InterviewMode interviewMode = interviewModeRepository
+                .findById(updatedData.getInterviewModeId())
+                .orElseThrow(() -> new RuntimeException(
+                        "interviewMode not found: " + updatedData.getInterviewModeId()));
+        existingData.setInterviewMode(interviewMode);
 
-            if (interviewMode != null) {
-                existingData.setInterviewMode(interviewMode);
-            }
+        InterviewType saved = interviewTypeRepository.save(existingData);
+        return todto(saved);
+    }
 
-            // save the entity
-            InterviewType savedData = interviewTypeRepository.save(existingData);
-            return todto(savedData);
+    // ============================================
+    // STATUS UPDATE
+    // Accepts explicit status from frontend.
+    // Falls back to toggle if null/blank.
+    // ============================================
+    @Transactional
+    public String updateInterviewTypeStatus(Long id, String status) {
+        InterviewType existing = interviewTypeRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("interviewType not found: " + id));
+
+        if (status != null && !status.isBlank()) {
+            existing.setStatus(status);
         } else {
-            return null;
+            existing.setStatus("y".equals(existing.getStatus()) ? "n" : "y");
         }
-    }
-    public String updateInterviewTypeStatus(Long id){
-        Optional<InterviewType>optionalData=interviewTypeRepository.findById(id);
-        if(optionalData.isPresent()){
-            InterviewType existingData=optionalData.get();
-            if("y".equals(existingData.getStatus())){
-                existingData.setStatus("n");
-            }else {
-                existingData.setStatus("y");
-            }
-            interviewTypeRepository.save(existingData);
-            return "update interviewType successfully";
-        }else{
-            return "interviewType not found";
-        }
+
+        interviewTypeRepository.save(existing);
+        return "InterviewType status updated successfully";
     }
 
+    // ============================================
+    // MAPPER — Entity -> Response
+    // ============================================
     private InterviewTypeResponse todto(InterviewType interviewType) {
-        InterviewTypeResponse res=new InterviewTypeResponse();
+        InterviewTypeResponse res = new InterviewTypeResponse();
+
         res.setId(interviewType.getId());
         res.setInterviewTypeCode(interviewType.getInterviewTypeCode());
         res.setInterviewTypeName(interviewType.getInterviewTypeName());
         res.setDescription(interviewType.getDescription());
-        res.setInterviewModeId(res.getInterviewModeId());
         res.setStatus(interviewType.getStatus());
-        res.setLastChangeAt(LocalDateTime.now());
-        res.setLastChangeBy(currentUser.getEmployee().getFirstName());
-        return res;
-    }
-    private InterviewType toentity(InterviewTypeResponse dto){
-        InterviewType response=new InterviewType();
-        response.setId(dto.getId());
-        response.setInterviewTypeCode(dto.getInterviewTypeCode());
-        response.setInterviewTypeName(dto.getInterviewTypeName());
-        response.setDescription(dto.getDescription());
-        response.setStatus(dto.getStatus());
 
-        InterviewMode interviewMode=new InterviewMode();
-        interviewMode.setId(dto.getInterviewModeId());
-        response.setInterviewMode(interviewMode);
-        return response;
+        // ✅ FIX: read interviewModeId from the related entity
+        if (interviewType.getInterviewMode() != null) {
+            res.setInterviewModeId(interviewType.getInterviewMode().getId());
+        }
+
+        // ✅ Your entity only has createdAt / createdBy (no updated fields)
+        res.setLastChangeAt(interviewType.getCreatedAt());
+        res.setLastChangeBy(interviewType.getCreatedBy());
+
+        return res;
     }
 }

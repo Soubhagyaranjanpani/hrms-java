@@ -140,7 +140,12 @@ public class RejectionReasonUseCase {
         res.setStatus(rejectionReason.getStatus());
         res.setLastChangeAt(LocalDateTime.now());
         res.setLastChangeBy(currentUser.getEmployee().getFirstName());
-        res.setReasonCategoryId(rejectionReason.getId());
+       // res.setReasonCategoryId(rejectionReason.getId());
+        res.setReasonCategoryId(
+                rejectionReason.getReasonCategory() != null
+                        ? rejectionReason.getReasonCategory().getId()
+                        : null
+        );
         res.setReasonCategory(rejectionReason.getReasonCategory().getReasonCategoryName());
         return res;
     }

@@ -22,7 +22,7 @@ public class RecruitmentSourcesController {
 
     // CREATE
     @PostMapping
-    public RecruitmentSources createRecruitmentSource(
+    public RecruitmentSourcesResponse createRecruitmentSource(
             @RequestBody RecruitmentSourcesReq recruitmentSources) {
 
         return recruitmentSourcesUseCase
@@ -38,9 +38,9 @@ public class RecruitmentSourcesController {
 
     // UPDATE
     @PutMapping("/{id}")
-    public RecruitmentSources updateRecruitmentSource(
+    public RecruitmentSourcesResponse updateRecruitmentSource(
             @PathVariable Long id,
-            @RequestBody RecruitmentSources recruitmentSources) {
+            @RequestBody RecruitmentSourcesReq recruitmentSources) {
 
         return recruitmentSourcesUseCase
                 .updateRecruitmentSource(id, recruitmentSources);

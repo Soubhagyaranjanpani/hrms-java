@@ -7,6 +7,7 @@ import com.hrms.Recuirment.infrastructure.InterviewRoundRepository;
 import com.hrms.common.utils.CurrentUser;
 import com.hrms.master.domain.Department;
 import com.hrms.master.infrastructure.DepartmentRepository;
+import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -79,33 +80,43 @@ public class InterviewRoundUseCase {
         return interviewRound;
     }
 
+    @Transactional
     public InterviewRoundResponse updateInterviewRoundById(Long id, InterviewRoundReq updatedData) {
-        InterviewRound existingData=interviewRoundRepository.findById(id).orElseThrow(()->new RuntimeException("interview round not found"+id));
-        if(existingData!=null){
-            //update basic Fields
-            existingData.setRoundCode(updatedData.getRoundCode());
-            existingData.setRoundName(updatedData.getRoundName());
-            existingData.setRoundSequence(updatedData.getRoundSequence());
-            existingData.setMandatory(updatedData.getMandatory());
-            existingData.setMaximumScore(updatedData.getMaximumScore());
-            existingData.setPassingScore(updatedData.getPassingScore());
-            existingData.setStatus(updatedData.getStatus());
-            //get Department using departmentId
-            Department department =
-                    departmentRepository.findById(updatedData.getDepartmentId())
-                            .orElseThrow(() ->
-                                    new RuntimeException(
-                                            "Department not found: "
-                                                    + updatedData.getDepartmentId()));
-            if(department!=null){
-                existingData.setDepartment(department);
-            }
-            //save to entity
-            InterviewRound savedData=interviewRoundRepository.save(existingData);
-            return todto(savedData);
-        }else{
-            return null;
+        InterviewRound existingData = interviewRoundRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("interviewRound not found: " + id));
+
+        // ✅ Pre-check unique constraints for friendly error
+        if (!existingData.getRoundSequence().equals(updatedData.getRoundSequence())
+                && interviewRoundRepository.existsByRoundSequenceAndIdNot(
+                updatedData.getRoundSequence(), id)) {
+            throw new RuntimeException(
+                    "Round Sequence '" + updatedData.getRoundSequence() + "' is already used");
         }
+        if (!existingData.getRoundCode().equals(updatedData.getRoundCode())
+                && interviewRoundRepository.existsByRoundCodeAndIdNot(
+                updatedData.getRoundCode(), id)) {
+            throw new RuntimeException(
+                    "Round Code '" + updatedData.getRoundCode() + "' already exists");
+        }
+
+        // ... rest of the update:
+        existingData.setRoundCode(updatedData.getRoundCode());
+        existingData.setRoundName(updatedData.getRoundName());
+        existingData.setRoundSequence(updatedData.getRoundSequence());
+        existingData.setMandatory(updatedData.getMandatory());
+        existingData.setMaximumScore(updatedData.getMaximumScore());
+        existingData.setPassingScore(updatedData.getPassingScore());
+        existingData.setStatus(updatedData.getStatus());
+
+        if (updatedData.getDepartmentId() != null) {
+            Department department = departmentRepository.findById(updatedData.getDepartmentId())
+                    .orElseThrow(() -> new RuntimeException(
+                            "Department not found: " + updatedData.getDepartmentId()));
+            existingData.setDepartment(department);
+        }
+
+        InterviewRound saved = interviewRoundRepository.save(existingData);
+        return todto(saved);
     }
     public String updateInterviewRoundStatus(Long id) {
         Optional<InterviewRound>optionalData=interviewRoundRepository.findById(id);
