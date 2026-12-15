@@ -18,8 +18,19 @@ public interface PayrollRepository extends JpaRepository<PayrollRecord, Long> {
 
     List<PayrollRecord> findByYearMonthAndStatusAndIsDeletedFalse(String ym, String status);
 
+    // for Bonus Module
+    List<PayrollRecord> findByEmployee_IdAndYearMonthBetweenAndIsDeletedFalse(
+            Long employeeId, String fromYearMonth, String toYearMonth);
+
     @Query("SELECT DISTINCT p.yearMonth FROM PayrollRecord p WHERE p.isDeleted=false ORDER BY p.yearMonth DESC")
     List<String> findDistinctMonths();
+
+
+    //  works the same way it already does for findDistinctMonths' ORDER BY)
+    @Query("SELECT DISTINCT p.employee.id FROM PayrollRecord p " +
+            "WHERE p.yearMonth BETWEEN :from AND :to AND p.isDeleted = false")
+    List<Long> findDistinctEmployeeIdsInRange(@Param("from") String fromYearMonth,
+                                              @Param("to") String toYearMonth);
 
     // FIXED: Use EXACT same table name that worked for monthlyTrend
     @Query(value = """
