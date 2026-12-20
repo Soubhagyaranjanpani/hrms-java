@@ -376,6 +376,13 @@ public class LoanAdvanceService {
             throw badRequest("EMI " + firstUnpaid + " must be marked paid first");
         }
 
+        // The EMI is never marked paid without the amount actually landing on payroll.
+        boolean credited = employees.creditLoanDeduction(loan.getEmpId(), request.getPayoutYearMonth(), target.getAmount());
+        if (!credited) {
+            throw notFound("No payroll record found for " + loan.getEmpId() + " in "
+                    + request.getPayoutYearMonth() + " - generate it first");
+        }
+
         target.setStatus(LoanStatus.PAID);
         target.setPayslipRef(blankToNull(request.getPayslipRef()));
         loan.setBalance(loan.getBalance().subtract(target.getAmount()).max(BigDecimal.ZERO));
@@ -396,9 +403,13 @@ public class LoanAdvanceService {
      * forecloseLoan: early closure. The remaining balance is settled in one go: every unpaid EMI becomes
      * Foreclosed and the loan is closed. The settled amount is the balance still owed (flat-rate interest,
      * no rebate).
+     *
+     * payoutYearMonth is optional: pass it to deduct the settled amount from that month's payroll
+     * (same as markEmiPaid); omit it when the settlement is paid outside payroll (e.g. a bank
+     * transfer as part of a Full & Final settlement) - the loan still closes either way.
      */
     @Transactional
-    public LoanSummaryResponse forecloseLoan(Long loanId) {
+    public LoanSummaryResponse forecloseLoan(Long loanId, ForecloseLoanRequest request) {
         LoanActor me = guard.currentActor();
         guard.assertPrivileged(me);
         LoanAdvance loan = findLoan(loanId);
@@ -406,6 +417,15 @@ public class LoanAdvanceService {
 
         List<LoanRepayment> rows = repaymentRepository.findByLoanIdOrderByEmiNoAsc(loanId);
         BigDecimal settled = loan.getBalance();
+
+        String payoutYearMonth = request != null ? request.getPayoutYearMonth() : null;
+        if (payoutYearMonth != null && !payoutYearMonth.isBlank()) {
+            boolean credited = employees.creditLoanDeduction(loan.getEmpId(), payoutYearMonth, settled);
+            if (!credited) {
+                throw notFound("No payroll record found for " + loan.getEmpId() + " in "
+                        + payoutYearMonth + " - generate it first, or omit payoutYearMonth to settle outside payroll");
+            }
+        }
 
         List<LoanRepayment> unpaid = rows.stream().filter(row -> row.getStatus() == LoanStatus.UPCOMING).toList();
         unpaid.forEach(row -> row.setStatus(LoanStatus.FORECLOSED));

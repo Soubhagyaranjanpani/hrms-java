@@ -72,6 +72,22 @@ public class LoanEmployeeAdapter implements LoanEmployeePort {
         return Optional.of(BigDecimal.valueOf(history.get(0).getNetSalary()).setScale(2, RoundingMode.HALF_UP));
     }
 
+    @Override
+    public boolean creditLoanDeduction(String employeeCode, String payoutYearMonth, BigDecimal amount) {
+        Optional<Employee> employee = employeeLookup.findByEmployeeCode(employeeCode);
+        if (employee.isEmpty()) return false;
+
+        Optional<PayrollRecord> record = payrollRepository
+                .findByEmployee_IdAndYearMonthAndIsDeletedFalse(employee.get().getId(), payoutYearMonth);
+        if (record.isEmpty()) return false;
+
+        PayrollRecord payrollRecord = record.get();
+        double current = payrollRecord.getLoanDeduction() != null ? payrollRecord.getLoanDeduction() : 0.0;
+        payrollRecord.setLoanDeduction(current + amount.doubleValue());
+        payrollRepository.save(payrollRecord);
+        return true;
+    }
+
     private LoanEmployee toLoanEmployee(Employee e) {
         return new LoanEmployee(
                 e.getId(),

@@ -112,7 +112,7 @@ public class PayrollRecord {
         this.grossEarnings = safe(basicSalary) + safe(hra) + safe(travelAllow)
                 + safe(medicalAllow) + safe(specialAllow) + safe(otherEarnings)
                 + safe(dearnessAllowance) + safe(gradePay) + safe(bonusAmount)
-                + safe(leaveEncashment);
+                + safe(leaveEncashment) + safe(arrears);
 
         // Deductions (employee share only)
         this.totalDeductions = safe(providentFund) + safe(professionalTax)
