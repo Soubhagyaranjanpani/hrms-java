@@ -166,6 +166,48 @@ public class AuditService {
     }
 
     // ✅ METHOD 3: Enum wala 9-parameter log method
+//    @Transactional
+//    public void log(AuditModule module, AuditAction action, String description,
+//                    Employee employee, String objectType, String oldValue,
+//                    String newValue, String remarks, Long referenceId) {
+//
+//        AuditLog auditLog = new AuditLog();
+//
+//        // Module aur Action ko Enum se String mein convert karein
+//        auditLog.setModule(module.toString());
+//        auditLog.setAction(action.toString());
+//
+//        auditLog.setDescription(description);
+//
+//        if (employee != null) {
+//            auditLog.setEmployeeId(employee.getId());
+//            auditLog.setEmployeeName(employee.toString());
+//            auditLog.setEmployeeCode(employee.toString());
+//        }
+//
+//        auditLog.setPerformedBy(employee != null ? employee.toString() : null);
+//
+//        // DTO se Data set karein
+//        if (objectType != null) {
+//            auditLog.setFieldChanged(objectType);
+//        }
+//        if (oldValue != null) {
+//            auditLog.setOldValue(oldValue);
+//        }
+//        if (newValue != null) {
+//            auditLog.setNewValue(newValue);
+//        }
+//        if (remarks != null) {
+//            auditLog.setRemarks(remarks);
+//        }
+//
+//        auditLog.setReferenceId(referenceId);
+//
+//        auditLogRepository.save(auditLog);
+//
+//        log.info("Audit log created for employee: {}, module: {}, action: {}", employee != null ? employee.toString() : "Unknown", module, action);
+//    }
+
     @Transactional
     public void log(AuditModule module, AuditAction action, String description,
                     Employee employee, String objectType, String oldValue,
@@ -173,7 +215,6 @@ public class AuditService {
 
         AuditLog auditLog = new AuditLog();
 
-        // Module aur Action ko Enum se String mein convert karein
         auditLog.setModule(module.toString());
         auditLog.setAction(action.toString());
 
@@ -181,32 +222,30 @@ public class AuditService {
 
         if (employee != null) {
             auditLog.setEmployeeId(employee.getId());
-            auditLog.setEmployeeName(employee.toString());
-            auditLog.setEmployeeCode(employee.toString());
+            auditLog.setEmployeeName(employee.getFullName());
+            auditLog.setEmployeeCode(employee.getEmployeeCode());
+            auditLog.setPerformedBy(employee.getFullName());
         }
 
-        auditLog.setPerformedBy(employee != null ? employee.toString() : null);
-
-        // DTO se Data set karein
         if (objectType != null) {
             auditLog.setFieldChanged(objectType);
         }
-        if (oldValue != null) {
-            auditLog.setOldValue(oldValue);
-        }
-        if (newValue != null) {
-            auditLog.setNewValue(newValue);
-        }
-        if (remarks != null) {
-            auditLog.setRemarks(remarks);
-        }
 
+        auditLog.setOldValue(oldValue);
+        auditLog.setNewValue(newValue);
+        auditLog.setRemarks(remarks);
         auditLog.setReferenceId(referenceId);
 
         auditLogRepository.save(auditLog);
 
-        log.info("Audit log created for employee: {}, module: {}, action: {}", employee != null ? employee.toString() : "Unknown", module, action);
+        log.info(
+                "Audit log created for employee: {}, module: {}, action: {}",
+                employee != null ? employee.getFullName() : "Unknown",
+                module,
+                action
+        );
     }
+
 
     // ✅ METHOD 4: logLogin method (Naya add kiya)
     @Transactional

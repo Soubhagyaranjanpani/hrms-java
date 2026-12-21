@@ -42,12 +42,15 @@ public class CreateConfirmationUseCase {
         // ── Auto-populate department/designation from the employee's current record ──
         r.setDepartmentName(emp.getDepartment() != null ? emp.getDepartment().getName() : null);
 
-        employeeDesignationRepo.findFirstByEmployee_IdAndIsActiveTrueAndIsDeletedFalse(emp.getId())
-                .ifPresent(currentAssignment -> {
-                    if (currentAssignment.getDesignation() != null) {
-                        r.setDesignationName(currentAssignment.getDesignation().getName());
-                    }
-                });
+        if(emp.getDesignation().getName() != null) {
+            r.setDesignationName(emp.getDesignation() != null ? emp.getDesignation().getName() : null);
+        }
+//        employeeDesignationRepo.findFirstByEmployee_IdAndIsActiveTrueAndIsDeletedFalse(emp.getId())
+//                .ifPresent(currentAssignment -> {
+//                    if (currentAssignment.getDesignation() != null) {
+//                        r.setDesignationName(currentAssignment.getDesignation().getName());
+//                    }
+//                });
 
         // ── Confirmed By (authority) ──
         EmployeeDesignation confirmedBy = employeeDesignationRepo.findById(req.getConfirmedById())

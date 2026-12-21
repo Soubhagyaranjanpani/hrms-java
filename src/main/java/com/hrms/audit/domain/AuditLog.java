@@ -69,7 +69,9 @@ public class AuditLog {
     private String remarks;
 
     // ── Traceability ──
-    @Column(name = "ip_address", length = 45)
+//    @Column(name = "ip_address", length = 70)
+//    private String ipAddress;
+    @Column(name = "ip_address", length = 255)
     private String ipAddress;
 
     @Column(length = 255)

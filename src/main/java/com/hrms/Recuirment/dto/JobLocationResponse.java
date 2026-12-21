@@ -20,10 +20,19 @@ public class JobLocationResponse {
     private String status;
     private String lastChangeBy;
     private LocalDateTime lastChangeAt;
-    private Long branchId;
-    private Long countryId;
-    private Long stateId;
-    private Long cityId;
-    private Long workModeId;
 
+    private Long branchId;
+    private String branchName;
+
+    private Long countryId;
+    private String countryName;
+
+    private Long stateId;
+    private String stateName;
+
+    private Long cityId;
+    private String cityName;
+
+    private Long workModeId;
+    private String workModeName;
 }
