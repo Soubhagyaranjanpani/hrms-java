@@ -7,9 +7,15 @@ import java.time.LocalDateTime;
 
 @Getter
 @Setter
-public  class CommentResponse {
+public class CommentResponse {
     private Long id;
-    private String author;      // firstName of createdBy
+    private Long authorId;
+    private String author;
+    private Long parentCommentId;
     private String comment;
+    private Boolean isEdited;
     private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+    private Boolean canEdit;
+    private Boolean canDelete;
 }

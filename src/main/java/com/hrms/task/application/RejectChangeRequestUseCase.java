@@ -20,21 +20,24 @@ public class RejectChangeRequestUseCase {
     private final TaskRepository taskRepo;
     private final TaskChangeRequestRepository changeRequestRepo;
     private final AccessScopeService accessScope;
+    private final TaskActivityService activityService;
 
     public RejectChangeRequestUseCase(
             TaskRepository taskRepo,
             TaskChangeRequestRepository changeRequestRepo) {
-        this(taskRepo, changeRequestRepo, null);
+        this(taskRepo, changeRequestRepo, null, null);
     }
 
     @Autowired
     public RejectChangeRequestUseCase(
             TaskRepository taskRepo,
             TaskChangeRequestRepository changeRequestRepo,
-            AccessScopeService accessScope) {
+            AccessScopeService accessScope,
+            TaskActivityService activityService) {
         this.taskRepo = taskRepo;
         this.changeRequestRepo = changeRequestRepo;
         this.accessScope = accessScope;
+        this.activityService = activityService;
     }
 
     @Transactional
@@ -48,18 +51,19 @@ public class RejectChangeRequestUseCase {
     }
 
     private String executeInternal(Long taskId, String userEmail) {
-
         Task task = taskRepo.findById(taskId)
                 .filter(t -> !Boolean.TRUE.equals(t.getIsDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Task not found with ID: " + taskId));
 
+        Employee actor = null;
         if (accessScope != null) {
             if (userEmail == null || userEmail.isBlank()) {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
             }
-            Employee actor = accessScope.currentUser(userEmail);
+            actor = accessScope.currentUser(userEmail);
+            accessScope.assertCanWriteTasks(actor);
             if (!accessScope.canReviewTask(actor, task)
-                    || (accessScope.isSame(actor, task.getAssignedTo()) && !accessScope.isPrivileged(actor))) {
+                    || (accessScope.isSame(actor, task.getAssignedTo()) && !accessScope.isAdmin(actor))) {
                 throw accessScope.forbidden("Only an authorized reviewer can reject a change request");
             }
         }
@@ -69,23 +73,25 @@ public class RejectChangeRequestUseCase {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "No pending change request found for task ID: " + taskId));
 
-        // Validate task is in correct status for rejecting change request
         if (task.getStatus() != TaskStatus.CHANGE_REQUESTED) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     String.format("Task is not in CHANGE_REQUESTED status. Current status: %s",
-                            task.getStatus())
-            );
+                            task.getStatus()));
         }
 
-        // Move task back to IN_PROGRESS (reject the change, continue as-is)
         task.setStatus(TaskStatus.IN_PROGRESS);
         task.setUpdatedAt(LocalDateTime.now());
         taskRepo.save(task);
 
-        // Mark change request as rejected
         cr.setStatus("REJECTED");
+        cr.setReviewedBy(actor);
         cr.setResolvedAt(LocalDateTime.now());
         changeRequestRepo.save(cr);
+
+        if (activityService != null) {
+            activityService.log(task, actor, "CHANGE_REQUEST_REJECTED", "status",
+                    "CHANGE_REQUESTED", "IN_PROGRESS", "Change request rejected; task returned to In Progress");
+        }
 
         return String.format("Change request rejected. Task '%s' moved back to In Progress",
                 task.getTitle());

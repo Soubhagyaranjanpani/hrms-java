@@ -254,6 +254,11 @@ public class AIService {
                 data.getNewHiresThisMonth(),
                 data.getTotalTasks(),
                 data.getInProgressTasks(),
+                data.getInReviewTasks(),
+                data.getOverdueTasks(),
+                data.getCompletedTasks(),
+                data.getAvgPerformanceRating(),
+                data.getPerformanceReviewsDone(),
                 data.getPendingPayrollCount(),
                 data.getProcessedPayrollCount()
         );

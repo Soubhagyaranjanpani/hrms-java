@@ -28,7 +28,7 @@ public class AttendancePolicyController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin','ROLE_HR','HR','Hr','ROLE_Hr')")
     public ApiResponse<AttendancePolicy> create(@RequestBody AttendancePolicy req) {
         return ResponseUtils.createSuccessResponse(
                 service.save(req),
@@ -55,7 +55,7 @@ public class AttendancePolicyController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin','ROLE_HR','HR','Hr','ROLE_Hr')")
     public ApiResponse<AttendancePolicy> update(@PathVariable Long id, @RequestBody AttendancePolicy req) {
         return ResponseUtils.createSuccessResponse(
                 service.update(id, req),
@@ -64,7 +64,7 @@ public class AttendancePolicyController {
     }
 
     @PutMapping("/activate/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin','ROLE_HR','HR','Hr','ROLE_Hr')")
     public ApiResponse<String> activate(@PathVariable Long id) {
         service.activate(id);
         return ResponseUtils.createSuccessResponse(
@@ -74,7 +74,7 @@ public class AttendancePolicyController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin','ROLE_HR','HR','Hr','ROLE_Hr')")
     public ApiResponse<String> delete(@PathVariable Long id) {
         service.delete(id);
         return ResponseUtils.createSuccessResponse(

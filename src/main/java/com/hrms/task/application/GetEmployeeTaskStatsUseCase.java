@@ -9,6 +9,7 @@ import com.hrms.task.dto.EmployeeTaskStatsResponse;
 import com.hrms.task.infrastructure.TaskRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 
@@ -20,10 +21,12 @@ public class GetEmployeeTaskStatsUseCase {
     private final EmployeeRepository employeeRepo;
     private final AccessScopeService accessScope;
 
+    @Transactional(readOnly = true)
     public EmployeeTaskStatsResponse execute(Long employeeId) {
         return execute(employeeId, null);
     }
 
+    @Transactional(readOnly = true)
     public EmployeeTaskStatsResponse execute(Long employeeId, String viewerEmail) {
         Employee emp = employeeRepo.findById(employeeId)
                 .filter(e -> !Boolean.TRUE.equals(e.getIsDeleted()))
@@ -59,11 +62,11 @@ public class GetEmployeeTaskStatsUseCase {
                         employeeId, TaskStatus.COMPLETED))
         );
 
-        // Overdue (dueDate passed, excluding terminal states COMPLETED and REJECTED)
+        // Overdue (dueDate passed, excluding terminal states COMPLETED, REJECTED, CANCELLED, and DRAFT)
         Long overdue = taskRepo.countByAssignedToIdAndDueDateBeforeAndStatusNotInAndIsDeletedFalse(
                 employeeId,
                 LocalDateTime.now(),
-                java.util.List.of(TaskStatus.COMPLETED, TaskStatus.REJECTED)
+                java.util.List.of(TaskStatus.COMPLETED, TaskStatus.REJECTED, TaskStatus.CANCELLED, TaskStatus.DRAFT)
         );
 
         res.setOverdue(overdue != null ? overdue : 0);

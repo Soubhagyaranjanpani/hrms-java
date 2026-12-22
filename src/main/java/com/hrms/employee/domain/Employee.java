@@ -177,10 +177,19 @@ public class Employee implements UserDetails {
     }
 
     public String getFullName() {
-        if (lastName == null || lastName.trim().isEmpty()) {
-            return firstName;
+        String fn = (firstName == null || firstName.trim().isEmpty() || "null".equalsIgnoreCase(firstName.trim()))
+                ? ""
+                : firstName.trim();
+        String ln = (lastName == null || lastName.trim().isEmpty() || "null".equalsIgnoreCase(lastName.trim()))
+                ? ""
+                : lastName.trim();
+        if (ln.isEmpty()) {
+            return fn;
         }
-        return firstName + " " + lastName;
+        if (fn.isEmpty()) {
+            return ln;
+        }
+        return fn + " " + ln;
     }
 
     @Override

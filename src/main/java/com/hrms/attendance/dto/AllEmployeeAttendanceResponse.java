@@ -35,4 +35,5 @@ public class AllEmployeeAttendanceResponse {
     private String lateBy;
     private String shiftName;
     private Boolean isManualEntry;
+    private Boolean onSite;
 }

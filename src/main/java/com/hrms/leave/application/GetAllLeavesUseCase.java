@@ -138,7 +138,12 @@ public class GetAllLeavesUseCase {
         if (assigned == null || assigned.isEmpty()) {
             // Fallback for mocks or non-custom callers expecting legacy repository methods
             if (scopeHelper.isHr(viewer)) {
-                assigned = leaveRepo.findByCurrentApproverAndStatusAndIsDeletedFalse(viewer, LeaveStatus.PENDING_L2);
+                java.util.List<Leave> fallback = new java.util.ArrayList<>();
+                java.util.List<Leave> l2 = leaveRepo.findByCurrentApproverAndStatusAndIsDeletedFalse(viewer, LeaveStatus.PENDING_L2);
+                java.util.List<Leave> l1 = leaveRepo.findByCurrentApproverAndStatusAndIsDeletedFalse(viewer, LeaveStatus.PENDING);
+                if (l2 != null) fallback.addAll(l2);
+                if (l1 != null) fallback.addAll(l1);
+                assigned = fallback;
             } else if (scopeHelper.isManager(viewer)) {
                 assigned = leaveRepo.findByCurrentApproverAndStatusAndIsDeletedFalse(viewer, LeaveStatus.PENDING);
             }

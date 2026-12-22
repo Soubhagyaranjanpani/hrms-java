@@ -4,6 +4,10 @@ package com.hrms.EmployeeVerification.application;
 import com.hrms.EmployeeVerification.domain.*;
 import com.hrms.EmployeeVerification.dto.VerificationReviewReq;
 import com.hrms.EmployeeVerification.infrastructure.EmployeeVerificationRepository;
+import com.hrms.attendance.application.AttendanceCalendarSupport;
+import com.hrms.attendance.domain.Attendance;
+import com.hrms.attendance.domain.AttendanceStatus;
+import com.hrms.attendance.infrastructure.AttendanceRepository;
 import com.hrms.employee.domain.Employee;
 import com.hrms.employee.infrastructure.EmployeeRepository;
 
@@ -13,8 +17,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Locale;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -22,6 +28,8 @@ public class ReviewVerificationUseCase {
 
     private final EmployeeVerificationRepository verificationRepo;
     private final EmployeeRepository employeeRepo;
+    private final AttendanceRepository attendanceRepo;
+    private final AttendanceCalendarSupport calendarSupport;
 
     @Transactional
     public String execute(
@@ -91,6 +99,60 @@ public class ReviewVerificationUseCase {
 
         verificationRepo.save(request);
 
+        if (request.getStatus() == VerificationStatus.APPROVED) {
+            syncAttendanceOnClientSiteApproval(request, hrEmail);
+        }
+
         return request.getStatus().name();
+    }
+
+    private void syncAttendanceOnClientSiteApproval(EmployeeVerificationRequest request, String actorEmail) {
+        if (request == null || request.getEmployee() == null) {
+            return;
+        }
+        Set<LocalDate> visitDates = calendarSupport.parseDatesJson(request.getDatesJson());
+        for (LocalDate date : visitDates) {
+            // Do not silently overwrite an approved full-day leave
+            boolean onApprovedFullDayLeave = calendarSupport
+                    .getApprovedLeaves(request.getEmployee(), date, date)
+                    .stream()
+                    .anyMatch(lv -> !calendarSupport.isHalfDayLeave(lv));
+            if (onApprovedFullDayLeave) {
+                continue;
+            }
+
+            Attendance existing = attendanceRepo
+                    .findByEmployeeAndDateForUpdate(request.getEmployee(), date)
+                    .orElse(null);
+
+            if (existing != null && !Boolean.TRUE.equals(existing.getIsDeleted())) {
+                if (existing.getStatus() == AttendanceStatus.LEAVE || existing.getStatus() == AttendanceStatus.HOLIDAY) {
+                    continue;
+                }
+                if (existing.getStatus() == AttendanceStatus.PRESENT) {
+                    // Already PRESENT — idempotent, preserve all timestamps & flags
+                    continue;
+                }
+                // Reconcile ABSENT or HALF_DAY to PRESENT while preserving actual punch timestamps/hours/flags
+                existing.setStatus(AttendanceStatus.PRESENT);
+                existing.setIsManualEntry(true);
+                existing.setUpdatedBy(actorEmail);
+                attendanceRepo.save(existing);
+                continue;
+            }
+
+            Attendance target = existing != null ? existing : new Attendance();
+            target.setEmployee(request.getEmployee());
+            target.setDate(date);
+            target.setStatus(AttendanceStatus.PRESENT);
+            target.setIsManualEntry(true);
+            target.setIsDeleted(false);
+            if (target.getId() == null) {
+                target.setCreatedBy(actorEmail);
+            } else {
+                target.setUpdatedBy(actorEmail);
+            }
+            attendanceRepo.save(target);
+        }
     }
 }

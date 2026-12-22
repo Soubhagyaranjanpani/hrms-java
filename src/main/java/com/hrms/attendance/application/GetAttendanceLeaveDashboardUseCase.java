@@ -87,6 +87,12 @@ public class GetAttendanceLeaveDashboardUseCase {
                 if (leave.getLeaveType() != null) {
                     res.setLeaveType(leave.getLeaveType().getName());
                 }
+            } else if (!currentDate.isAfter(today) && approvedClientSiteDates.contains(currentDate)) {
+                res.setStatus(AttendanceStatus.PRESENT.name());
+                res.setOnSite(true);
+                if (att != null && att.getWorkingHours() != null) {
+                    res.setWorkingHours(att.getWorkingHours());
+                }
             } else if (holidays.contains(currentDate)) {
                 res.setStatus("HOLIDAY");
             } else if (calendarSupport.isWeeklyOff(currentDate, activePolicy, employee)) {
@@ -105,8 +111,12 @@ public class GetAttendanceLeaveDashboardUseCase {
             } else if (att != null && att.getStatus() != null && att.getStatus() != AttendanceStatus.ABSENT) {
                 res.setStatus(att.getStatus().name());
                 res.setWorkingHours(att.getWorkingHours());
+                if (approvedClientSiteDates.contains(currentDate)) {
+                    res.setOnSite(true);
+                }
             } else if (!currentDate.isAfter(today) && approvedClientSiteDates.contains(currentDate)) {
                 res.setStatus(AttendanceStatus.PRESENT.name());
+                res.setOnSite(true);
             } else if (!currentDate.isAfter(today) && att != null && att.getStatus() == AttendanceStatus.ABSENT) {
                 res.setStatus(AttendanceStatus.ABSENT.name());
                 res.setWorkingHours(att.getWorkingHours());

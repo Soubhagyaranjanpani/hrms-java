@@ -25,8 +25,20 @@ public class TaskComment {
     @JoinColumn(name = "created_by_id")
     private Employee createdBy;
 
+    @Column(name = "parent_comment_id")
+    private Long parentCommentId;
+
     @Column(length = 1000)
     private String comment;
 
+    @Column(name = "is_edited")
+    private Boolean isEdited = false;
+
+    @Column(name = "is_deleted")
+    private Boolean isDeleted = false;
+
+    private String mentions;
+
     private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
 }

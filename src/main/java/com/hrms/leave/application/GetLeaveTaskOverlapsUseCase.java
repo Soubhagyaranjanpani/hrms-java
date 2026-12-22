@@ -71,11 +71,14 @@ public class GetLeaveTaskOverlapsUseCase {
                 continue;
             }
 
+            java.time.LocalDateTime effectiveDue = task.getEffectiveDueDate() != null
+                    ? task.getEffectiveDueDate()
+                    : task.getDueDate();
             LocalDate taskStart = task.getStartDate() != null
                     ? task.getStartDate().toLocalDate()
-                    : (task.getDueDate() != null ? task.getDueDate().toLocalDate() : null);
-            LocalDate taskDue = task.getDueDate() != null
-                    ? task.getDueDate().toLocalDate()
+                    : (effectiveDue != null ? effectiveDue.toLocalDate() : null);
+            LocalDate taskDue = effectiveDue != null
+                    ? effectiveDue.toLocalDate()
                     : taskStart;
 
             if (taskStart == null || taskDue == null) {

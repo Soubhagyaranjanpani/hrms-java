@@ -24,6 +24,7 @@ import com.hrms.leave.infrastructure.LeavePolicyRepository;
 import com.hrms.leave.infrastructure.LeaveRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -36,6 +37,7 @@ import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ApproveLeaveUseCase {
 
     private final LeaveRepository leaveRepo;
@@ -49,6 +51,9 @@ public class ApproveLeaveUseCase {
     private final LeavePolicyEngine policyEngine;
     private final AuditLogService auditLogService;
     private final LeaveScopeHelper scopeHelper;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hrms.task.application.TaskDeadlineCalculationService taskDeadlineCalculationService;
 
     @Transactional
     public String execute(LeaveApprovalRequest request, Principal principal) {
@@ -110,13 +115,26 @@ public class ApproveLeaveUseCase {
 
         LeavePolicy activePolicy = policyRepo.findByLeaveTypeAndIsActiveTrue(leave.getLeaveType()).orElse(null);
 
-        List<LeaveApprovalConfig> configs =
-                configRepo.findByLeaveTypeAndIsActiveTrueOrderByLevelAsc(leave.getLeaveType());
-        boolean hasTwoStageManagerToHr = configs.size() >= 2
-                && configs.get(0).getRoleType() == ApprovalRoleType.MANAGER
-                && configs.get(1).getRoleType() == ApprovalRoleType.HR;
-        if (!hasTwoStageManagerToHr) {
-            configs = defaultApprovalConfigs(leave.getLeaveType(), activePolicy);
+        Employee applicant = leave.getEmployee();
+        boolean isManagerApplicant = scopeHelper.isManager(applicant);
+        boolean isHrApplicant = scopeHelper.isHr(applicant);
+
+        List<LeaveApprovalConfig> configs;
+        if (isManagerApplicant) {
+            // Managers follow a 1-level approval workflow: HR only.
+            configs = List.of(singleLevelConfig(leave.getLeaveType(), ApprovalRoleType.HR));
+        } else if (isHrApplicant) {
+            // HR follows a 1-level approval workflow: reporting Manager only.
+            configs = List.of(singleLevelConfig(leave.getLeaveType(), ApprovalRoleType.MANAGER));
+        } else {
+            // Regular employees follow a 2-level workflow: Level 1 Manager -> Level 2 HR.
+            configs = configRepo.findByLeaveTypeAndIsActiveTrueOrderByLevelAsc(leave.getLeaveType());
+            boolean hasTwoStageManagerToHr = configs.size() >= 2
+                    && configs.get(0).getRoleType() == ApprovalRoleType.MANAGER
+                    && configs.get(1).getRoleType() == ApprovalRoleType.HR;
+            if (!hasTwoStageManagerToHr) {
+                configs = defaultApprovalConfigs(leave.getLeaveType(), activePolicy);
+            }
         }
 
         int currentLevel = leave.getCurrentApprovalLevel() != null ? leave.getCurrentApprovalLevel() : 1;
@@ -146,6 +164,13 @@ public class ApproveLeaveUseCase {
                 .filter(c -> c.getLevel().equals(nextLevel))
                 .findFirst()
                 .orElse(null);
+
+        // Safety guard: HR approval must never bounce back to HR or back to Level 1 Manager.
+        if (nextConfig != null
+                && nextConfig.getRoleType() == ApprovalRoleType.HR
+                && scopeHelper.isHr(approver)) {
+            nextConfig = null;
+        }
 
         if (nextConfig != null) {
             Employee nextApprover = approverResolver.resolveNextApprover(leave, nextConfig);
@@ -183,6 +208,16 @@ public class ApproveLeaveUseCase {
         }
 
         leaveRepo.save(leave);
+
+        if (LeaveStatus.APPROVED.equals(leave.getStatus()) && taskDeadlineCalculationService != null) {
+            try {
+                taskDeadlineCalculationService.handleLeaveApprovedEvent(leave);
+            } catch (Exception ex) {
+                // Leave approval remains authoritative even if task notification/extension hooks warn
+                log.warn("Failed to process task deadline hook for approved leave id={}: {}",
+                        leave.getId(), ex.getMessage(), ex);
+            }
+        }
 
         auditLogService.log(
                 "LEAVE",
@@ -230,6 +265,15 @@ public class ApproveLeaveUseCase {
             }
             attendanceRepo.save(target);
         }
+    }
+
+    private LeaveApprovalConfig singleLevelConfig(LeaveType leaveType, ApprovalRoleType roleType) {
+        LeaveApprovalConfig level1 = new LeaveApprovalConfig();
+        level1.setLeaveType(leaveType);
+        level1.setLevel(1);
+        level1.setRoleType(roleType);
+        level1.setIsActive(true);
+        return level1;
     }
 
     private List<LeaveApprovalConfig> defaultApprovalConfigs(LeaveType leaveType, LeavePolicy policy) {

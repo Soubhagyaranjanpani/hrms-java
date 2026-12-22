@@ -6,6 +6,7 @@ import com.hrms.task.domain.SubmissionStatus;
 import com.hrms.task.domain.TaskSubmission;
 import com.hrms.task.dto.DailyProgressPoint;
 import com.hrms.task.dto.EmployeeProgressResponse;
+import com.hrms.task.dto.EmployeeTaskStatsResponse;
 import com.hrms.task.infrastructure.TaskSubmissionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -35,7 +36,7 @@ public class GetEmployeeProgressUseCase {
 
         LocalDate[] range = normalizeRange(from, to);
         List<TaskSubmission> subs = submissionRepo
-                .findBySubmittedByIdAndSubmissionDateBetween(target.getId(), range[0], range[1]);
+                .findActiveBySubmittedByIdAndSubmissionDateBetween(target.getId(), range[0], range[1]);
 
         return build(target, subs, range[0], range[1]);
     }
@@ -49,9 +50,19 @@ public class GetEmployeeProgressUseCase {
     }
 
     EmployeeProgressResponse build(Employee emp, List<TaskSubmission> subs, LocalDate from, LocalDate to) {
+        return build(emp, subs, from, to, null);
+    }
 
-        Map<LocalDate, List<TaskSubmission>> byDay =
-                subs.stream().collect(Collectors.groupingBy(TaskSubmission::getSubmissionDate));
+    EmployeeProgressResponse build(
+            Employee emp,
+            List<TaskSubmission> subs,
+            LocalDate from,
+            LocalDate to,
+            EmployeeTaskStatsResponse precomputedStats) {
+
+        Map<LocalDate, List<TaskSubmission>> byDay = subs.stream()
+                .filter(s -> (s.getWorkDate() != null ? s.getWorkDate() : s.getSubmissionDate()) != null)
+                .collect(Collectors.groupingBy(s -> s.getWorkDate() != null ? s.getWorkDate() : s.getSubmissionDate()));
 
         List<DailyProgressPoint> daily = new ArrayList<>();
         for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
@@ -86,7 +97,7 @@ public class GetEmployeeProgressUseCase {
         r.setActiveDays(byDay.size());
         r.setAvgDailySubmissions(round2((double) subs.size() / days));
         r.setAvgDailyHours(round2(totalHours / days));
-        r.setTaskStats(taskStatsUseCase.execute(emp.getId()));
+        r.setTaskStats(precomputedStats != null ? precomputedStats : taskStatsUseCase.execute(emp.getId()));
         r.setDaily(daily);
         return r;
     }

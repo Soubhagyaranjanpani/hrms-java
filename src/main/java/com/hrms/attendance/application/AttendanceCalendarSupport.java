@@ -229,6 +229,25 @@ public class AttendanceCalendarSupport {
                 .toList();
     }
 
+    public Map<Long, List<Leave>> getApprovedLeavesForEmployees(
+            Collection<Long> employeeIds, LocalDate start, LocalDate end) {
+        if (employeeIds == null || employeeIds.isEmpty() || start == null || end == null) {
+            return Map.of();
+        }
+        List<Leave> leaves = leaveRepo.findApprovedOverlappingLeavesForEmployees(
+                employeeIds, LeaveStatus.APPROVED, start, end);
+        if (leaves == null || leaves.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<Leave>> byEmployee = new HashMap<>();
+        for (Leave l : leaves) {
+            if (l != null && l.getEmployee() != null && l.getEmployee().getId() != null) {
+                byEmployee.computeIfAbsent(l.getEmployee().getId(), k -> new ArrayList<>()).add(l);
+            }
+        }
+        return byEmployee;
+    }
+
     public Map<Long, List<Leave>> getAllApprovedLeavesCoveringDate(LocalDate targetDate) {
         if (targetDate == null) {
             return Map.of();
@@ -348,7 +367,32 @@ public class AttendanceCalendarSupport {
         return employeeIds;
     }
 
-    Set<LocalDate> parseDatesJson(String datesJson) {
+    public Map<Long, Set<LocalDate>> resolveApprovedClientSiteDatesByEmployee(LocalDate start, LocalDate end) {
+        if (start == null || end == null) {
+            return Map.of();
+        }
+        List<EmployeeVerificationRequest> approved =
+                verificationRepo.findByStatusAndIsDeletedFalseOrderByCreatedAtDesc(VerificationStatus.APPROVED);
+        if (approved == null || approved.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Set<LocalDate>> byEmployee = new HashMap<>();
+        for (EmployeeVerificationRequest req : approved) {
+            if (req == null || Boolean.TRUE.equals(req.getIsDeleted())
+                    || req.getEmployee() == null || req.getEmployee().getId() == null) {
+                continue;
+            }
+            Long empId = req.getEmployee().getId();
+            for (LocalDate d : parseDatesJson(req.getDatesJson())) {
+                if (!d.isBefore(start) && !d.isAfter(end)) {
+                    byEmployee.computeIfAbsent(empId, k -> new HashSet<>()).add(d);
+                }
+            }
+        }
+        return byEmployee;
+    }
+
+    public Set<LocalDate> parseDatesJson(String datesJson) {
         if (datesJson == null || datesJson.isBlank()) {
             return Set.of();
         }

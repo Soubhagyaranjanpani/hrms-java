@@ -32,4 +32,13 @@ public interface LoanEmployeePort {
 
     /** Latest monthly net salary, empty when the employee has no usable payroll record. */
     Optional<BigDecimal> latestNetSalary(Long employeeId);
+
+    /**
+     * Credits amount into that month's PayrollRecord.loanDeduction (markEmiPaid /
+     * forecloseLoan use this - a loan is never marked paid/closed without the
+     * deduction actually landing on a payroll record). Returns false if the
+     * employee or that month's payroll record doesn't exist, so the service can
+     * decide how to respond instead of this throwing across the port boundary.
+     */
+    boolean creditLoanDeduction(String employeeCode, String payoutYearMonth, BigDecimal amount);
 }

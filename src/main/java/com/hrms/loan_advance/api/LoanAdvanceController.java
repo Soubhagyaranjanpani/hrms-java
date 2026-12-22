@@ -158,10 +158,12 @@ public class LoanAdvanceController {
         return ok(loanService.markEmiPaid(loanId, request));
     }
 
-    /** Early closure (HR, Finance or Admin). */
+    /** Early closure (HR, Finance or Admin). payoutYearMonth is optional - see ForecloseLoanRequest. */
     @PostMapping("/forecloseLoan/{loanId}")
-    public ResponseEntity<ApiResponse<LoanSummaryResponse>> forecloseLoan(@PathVariable Long loanId) {
-        return ok(loanService.forecloseLoan(loanId));
+    public ResponseEntity<ApiResponse<LoanSummaryResponse>> forecloseLoan(
+            @PathVariable Long loanId,
+            @Valid @RequestBody(required = false) ForecloseLoanRequest request) {
+        return ok(loanService.forecloseLoan(loanId, request));
     }
 
     private static <T> ResponseEntity<ApiResponse<T>> ok(T data) {

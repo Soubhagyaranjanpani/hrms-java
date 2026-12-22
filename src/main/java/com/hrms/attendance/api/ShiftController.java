@@ -38,7 +38,7 @@ public class ShiftController {
      * Create or save a shift category into PostgreSQL shift_master.
      */
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin','ROLE_HR','HR','Hr','ROLE_Hr')")
     public ApiResponse<ShiftResponse> createShift(@RequestBody ShiftMaster req) {
         return ResponseUtils.createSuccessResponse(
                 shiftPolicyService.saveShift(req),
@@ -50,7 +50,7 @@ public class ShiftController {
      * Update an existing shift category in PostgreSQL shift_master.
      */
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin','ROLE_HR','HR','Hr','ROLE_Hr')")
     public ApiResponse<ShiftResponse> updateShift(@PathVariable Long id, @RequestBody ShiftMaster req) {
         return ResponseUtils.createSuccessResponse(
                 shiftPolicyService.updateShift(id, req),
@@ -62,7 +62,7 @@ public class ShiftController {
      * Delete/deactivate a shift category from PostgreSQL shift_master.
      */
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','ADMIN','Admin','ROLE_Admin','ROLE_HR','HR','Hr','ROLE_Hr')")
     public ApiResponse<String> deleteShift(@PathVariable Long id) {
         shiftPolicyService.deleteShift(id);
         return ResponseUtils.createSuccessResponse(

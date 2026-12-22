@@ -1,7 +1,5 @@
 package com.hrms.task.application;
 
-
-
 import com.hrms.employee.domain.Employee;
 import com.hrms.task.domain.Task;
 import com.hrms.task.domain.TaskChangeRequest;
@@ -9,7 +7,6 @@ import com.hrms.task.domain.TaskComment;
 import com.hrms.task.dto.ChangeRequestResponse;
 import com.hrms.task.dto.CommentResponse;
 import com.hrms.task.dto.TaskResponse;
-
 import com.hrms.task.infrastructure.TaskChangeRequestRepository;
 import com.hrms.task.infrastructure.TaskCommentRepository;
 import com.hrms.task.infrastructure.TaskRepository;
@@ -28,7 +25,7 @@ public class GetTaskByIdUseCase {
     private final TaskRepository taskRepo;
     private final TaskCommentRepository commentRepo;
     private final TaskChangeRequestRepository changeRequestRepo;
-    private final CreateTaskUseCase createTaskUseCase; // reuse base mapper
+    private final CreateTaskUseCase createTaskUseCase;
     private final AccessScopeService accessScope;
 
     public GetTaskByIdUseCase(
@@ -64,39 +61,39 @@ public class GetTaskByIdUseCase {
     }
 
     private TaskResponse executeInternal(Long taskId, String userEmail) {
-
         Task task = taskRepo.findById(taskId)
                 .filter(t -> !Boolean.TRUE.equals(t.getIsDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Task not found"));
 
+        Employee viewer = null;
         if (accessScope != null) {
             if (userEmail == null || userEmail.isBlank()) {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
             }
-            Employee viewer = accessScope.currentUser(userEmail);
+            viewer = accessScope.currentUser(userEmail);
             accessScope.assertCanViewTask(viewer, task);
         }
 
-        // base fields
         TaskResponse r = createTaskUseCase.mapToResponse(task);
 
-        // comments
+        final Employee currentViewer = viewer;
         List<CommentResponse> comments = commentRepo
-                .findByTaskOrderByCreatedAtAsc(task)
+                .findActiveByTaskOrderByCreatedAtAsc(task)
                 .stream()
-                .map(this::mapComment)
+                .map(c -> mapComment(c, currentViewer))
                 .toList();
         r.setComments(comments);
+        r.setCommentCount(comments.size());
 
-        // subtasks (children)
         List<TaskResponse> subtasks = taskRepo
                 .findByParentTaskAndIsDeletedFalse(task)
                 .stream()
                 .map(createTaskUseCase::mapToResponse)
                 .toList();
         r.setSubtasks(subtasks);
+        r.setSubtaskCount(subtasks.size());
+        r.setCompletedSubtaskCount((int) subtasks.stream().filter(s -> "COMPLETED".equals(s.getStatus())).count());
 
-        // active change request (PENDING only)
         Optional<TaskChangeRequest> cr = changeRequestRepo
                 .findTopByTaskAndStatusOrderByCreatedAtDesc(task, "PENDING");
         cr.ifPresent(c -> r.setChangeRequest(mapChangeRequest(c)));
@@ -104,12 +101,22 @@ public class GetTaskByIdUseCase {
         return r;
     }
 
-    private CommentResponse mapComment(TaskComment c) {
+    private CommentResponse mapComment(TaskComment c, Employee viewer) {
         CommentResponse cr = new CommentResponse();
         cr.setId(c.getId());
-        cr.setAuthor(c.getCreatedBy().getFirstName() + " " + c.getCreatedBy().getLastName());
+        cr.setParentCommentId(c.getParentCommentId());
+        if (c.getCreatedBy() != null) {
+            cr.setAuthorId(c.getCreatedBy().getId());
+            cr.setAuthor(c.getCreatedBy().getFullName());
+        }
         cr.setComment(c.getComment());
+        cr.setIsEdited(Boolean.TRUE.equals(c.getIsEdited()));
         cr.setCreatedAt(c.getCreatedAt());
+        cr.setUpdatedAt(c.getUpdatedAt());
+        boolean isAuthor = viewer != null && c.getCreatedBy() != null && viewer.getId().equals(c.getCreatedBy().getId());
+        boolean isNotHr = viewer == null || accessScope == null || !accessScope.isHr(viewer);
+        cr.setCanEdit(isAuthor && isNotHr);
+        cr.setCanDelete((isAuthor || (accessScope != null && viewer != null && accessScope.isAdmin(viewer))) && isNotHr);
         return cr;
     }
 

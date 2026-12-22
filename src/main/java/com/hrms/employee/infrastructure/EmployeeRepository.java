@@ -68,4 +68,5 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
 
     List<Employee> findByGradeIdAndIsActiveTrueAndIsDeletedFalse(Long gradeId);
     boolean existsByEmployeeCode(String employeeCode);
+    Optional<Employee> findByEmployeeCode(String employeeCode);
 }

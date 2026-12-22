@@ -26,4 +26,10 @@ public class SubmissionResponse {
     private String reviewedBy;
     private String reviewComment;
     private LocalDateTime reviewedAt;
+    private String qualityRating;
+    private Integer qualityScore;
+    private Integer revisionNumber;
+    private Long assignmentId;
+    private Integer approvedProgressSnapshot;
+    private Boolean canDelete;
 }
