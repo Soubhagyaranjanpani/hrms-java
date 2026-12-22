@@ -7,4 +7,5 @@ import lombok.Setter;
 @Setter
 public class TaskCommentRequest {
     private String comment;
+    private Long parentCommentId;
 }

@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -106,6 +107,8 @@ public class GetAllEmployeeAttendanceUseCase {
         AttendancePolicyEngine.EffectiveRules defaultRules = policyEngine.resolveEffectiveRules(activePolicy, null);
         List<Holiday> activeHolidays = calendarSupport.fetchActiveHolidays(rangeStart, rangeEnd);
         Map<Long, Map<LocalDate, Leave>> approvedLeavesByEmpDate = indexApprovedLeaves(rangeStart, rangeEnd);
+        Map<Long, Set<LocalDate>> approvedClientSiteByEmp =
+                calendarSupport.resolveApprovedClientSiteDatesByEmployee(rangeStart, rangeEnd);
 
         String normalizedStatusFilter = (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status.trim()))
                 ? status.trim().toUpperCase(Locale.ROOT)
@@ -123,10 +126,13 @@ public class GetAllEmployeeAttendanceUseCase {
                 Leave matchedLeave = approvedLeavesByEmpDate
                         .getOrDefault(emp.getId(), Map.of())
                         .get(d);
+                boolean isClientSiteApproved = approvedClientSiteByEmp
+                        .getOrDefault(emp.getId(), Set.of())
+                        .contains(d);
                 boolean isWeeklyOff = calendarSupport.isWeeklyOff(d, activePolicy, emp);
 
                 AllEmployeeAttendanceResponse row = buildRow(
-                        emp, d, att, matchedHoliday, matchedLeave, isWeeklyOff, defaultRules);
+                        emp, d, att, matchedHoliday, matchedLeave, isClientSiteApproved, isWeeklyOff, defaultRules);
 
                 if (normalizedStatusFilter == null || normalizedStatusFilter.equalsIgnoreCase(row.getStatus())) {
                     results.add(row);
@@ -143,6 +149,7 @@ public class GetAllEmployeeAttendanceUseCase {
             Attendance att,
             Holiday holiday,
             Leave leave,
+            boolean isClientSiteApproved,
             boolean isWeeklyOff,
             AttendancePolicyEngine.EffectiveRules rules) {
 
@@ -151,6 +158,9 @@ public class GetAllEmployeeAttendanceUseCase {
             if (att.getCheckIn() == null && holiday != null
                     && (att.getStatus() == null || att.getStatus() == AttendanceStatus.ABSENT)) {
                 resolvedStatus = AttendanceStatus.HOLIDAY.name();
+            } else if (att.getCheckIn() == null && isClientSiteApproved
+                    && (att.getStatus() == null || att.getStatus() == AttendanceStatus.ABSENT)) {
+                resolvedStatus = AttendanceStatus.PRESENT.name();
             } else {
                 resolvedStatus = att.getStatus() != null ? att.getStatus().name() : AttendanceStatus.ABSENT.name();
             }
@@ -160,6 +170,8 @@ public class GetAllEmployeeAttendanceUseCase {
             resolvedStatus = calendarSupport.isHalfDayLeave(leave)
                     ? AttendanceStatus.HALF_DAY.name()
                     : AttendanceStatus.LEAVE.name();
+        } else if (isClientSiteApproved) {
+            resolvedStatus = AttendanceStatus.PRESENT.name();
         } else if (isWeeklyOff) {
             resolvedStatus = "WEEKEND";
         } else {
@@ -199,6 +211,7 @@ public class GetAllEmployeeAttendanceUseCase {
                 .lateBy(lateBy)
                 .shiftName(rules != null ? rules.shiftName() : null)
                 .isManualEntry(att != null && Boolean.TRUE.equals(att.getIsManualEntry()))
+                .onSite(isClientSiteApproved)
                 .build();
     }
 

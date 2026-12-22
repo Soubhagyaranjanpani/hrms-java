@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -76,6 +77,21 @@ public interface LeaveRepository extends JpaRepository<Leave, Long> {
           AND l.endDate >= :start
     """)
     List<Leave> findOverlappingLeaves(@Param("start") LocalDate start, @Param("end") LocalDate end);
+
+    @Query("""
+        SELECT l FROM Leave l
+        JOIN FETCH l.employee e
+        WHERE e.id IN :employeeIds
+          AND l.status = :status
+          AND (l.isDeleted = false OR l.isDeleted IS NULL)
+          AND l.startDate <= :end
+          AND l.endDate >= :start
+    """)
+    List<Leave> findApprovedOverlappingLeavesForEmployees(
+            @Param("employeeIds") Collection<Long> employeeIds,
+            @Param("status") LeaveStatus status,
+            @Param("start") LocalDate start,
+            @Param("end") LocalDate end);
 
     List<Leave> findByEmployeeAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
             Employee employee,

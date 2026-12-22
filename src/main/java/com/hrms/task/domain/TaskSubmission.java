@@ -8,7 +8,7 @@ import lombok.Setter;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-/** One work/progress submission (with proof) made by the employee the task is assigned to. */
+/** Work/progress submission or daily work report (with optional proof) made by the assignee. */
 @Entity
 @Getter
 @Setter
@@ -31,16 +31,16 @@ public class TaskSubmission {
     private String note;
 
     private String proofLink;
-    private String proofFileName;   // original name shown to the user
-    private String proofFilePath;   // relative path on disk
+    private String proofFileName;
+    private String proofFilePath;
 
     private Integer progressPercent;
     private Double hoursSpent;
 
-    private Boolean finalSubmission = false;  // true = "I'm done, please review"
-    private Boolean late = false;             // submitted after task due date
+    private Boolean finalSubmission = false;
+    private Boolean late = false;
 
-    private LocalDate submissionDate;         // used for the daily graph
+    private LocalDate submissionDate;
     private LocalDateTime submittedAt;
 
     @Enumerated(EnumType.STRING)
@@ -54,4 +54,43 @@ public class TaskSubmission {
     private String reviewComment;
 
     private LocalDateTime reviewedAt;
+
+    // Daily reporting & revision fields (already present in PostgreSQL task_submissions)
+    private LocalDate workDate;
+    private String plannedWork;
+    private String completedWork;
+    private String remainingWork;
+    private String blockers;
+    @Column(name = "tomorrow_plan", length = 1000)
+    private String tomorrowPlan;
+    @Column(name = "day_number")
+    private Integer dayNumber;
+    private String remarks;
+
+    @Column(name = "is_draft")
+    private Boolean isDraft = false;
+
+    @Column(name = "revision_no")
+    private Integer revisionNo = 1;
+
+    @Column(name = "parent_submission_id")
+    private Long parentSubmissionId;
+
+    @Column(name = "assignment_id")
+    private Long assignmentId;
+
+    @Column(name = "quality_rating", length = 20)
+    private String qualityRating;
+
+    @Column(name = "quality_score")
+    private Integer qualityScore;
+
+    @Column(name = "approved_progress_snapshot")
+    private Integer approvedProgressSnapshot;
+
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+
+    @Version
+    private Long version = 0L;
 }

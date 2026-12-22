@@ -36,6 +36,9 @@ public class CheckInUseCase {
     private final AttendancePolicyEngine policyEngine;
     private final AttendanceCalendarSupport calendarSupport;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hrms.availability.application.EmployeeAvailabilityService availabilityService;
+
     public ApiResponse<String> execute(String email) {
         return execute(email, null);
     }
@@ -89,7 +92,18 @@ public class CheckInUseCase {
         boolean halfDayLeave = false;
         if (approvedLeaveOpt.isPresent()) {
             if (!calendarSupport.isHalfDayLeave(approvedLeaveOpt.get())) {
-                return new ApiResponse<>("FAILURE", "You are on approved leave today", null);
+                String msg = "You are on approved leave today. Attendance check-in is unavailable.";
+                if (availabilityService != null && emp.getId() != null) {
+                    try {
+                        LocalDate nextWorking = availabilityService.getNextAvailableWorkingDate(emp.getId(), attendanceDate);
+                        if (nextWorking != null) {
+                            msg = "You are on approved leave today. Attendance check-in is unavailable. Your next working date is " + nextWorking + ".";
+                        }
+                    } catch (Exception ignored) {
+                        // Keep default approved leave message
+                    }
+                }
+                return new ApiResponse<>("FAILURE", msg, null);
             }
             halfDayLeave = true;
         }

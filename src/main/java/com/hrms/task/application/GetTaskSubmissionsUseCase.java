@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -22,16 +23,39 @@ public class GetTaskSubmissionsUseCase {
     private final TaskSubmissionRepository submissionRepo;
     private final AccessScopeService scope;
     private final FileStorageService storage;
+    private final TaskDailyReportService dailyReportService;
 
     public record ProofFile(Resource resource, String filename) {}
 
-    public List<SubmissionResponse> execute(Long taskId, String email) {
-        Task task = taskRepo.findById(taskId)
-                .orElseThrow(() -> scope.badRequest("Task not found with ID: " + taskId));
-        scope.assertCanViewTask(scope.currentUser(email), task);
-        return submissionRepo.findByTaskOrderBySubmittedAtDesc(task).stream().map(this::map).toList();
+    @Transactional(readOnly = true)
+    public List<SubmissionResponse> listAuthorizedForViewer(String email) {
+        Employee viewer = scope.currentUser(email);
+        com.hrms.task.domain.RoleType role = scope.roleOf(viewer);
+        return submissionRepo.findAllActiveSubmissionsWithDetails().stream()
+                .filter(s -> s.getTask() != null && !Boolean.TRUE.equals(s.getTask().getIsDeleted()))
+                .filter(s -> {
+                    if (role == com.hrms.task.domain.RoleType.EMPLOYEE) {
+                        return s.getSubmittedBy() != null && scope.isSame(viewer, s.getSubmittedBy());
+                    }
+                    return scope.canViewTask(viewer, s.getTask());
+                })
+                .map(s -> map(s, viewer))
+                .toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<SubmissionResponse> execute(Long taskId, String email) {
+        Task task = taskRepo.findById(taskId)
+                .filter(t -> !Boolean.TRUE.equals(t.getIsDeleted()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Task not found with ID: " + taskId));
+        Employee viewer = scope.currentUser(email);
+        scope.assertCanViewTask(viewer, task);
+        return submissionRepo.findByTaskOrderBySubmittedAtDesc(task).stream()
+                .map(s -> map(s, viewer))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public ProofFile proof(Long submissionId, String email) {
         TaskSubmission s = submissionRepo.findById(submissionId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Submission not found"));
@@ -42,6 +66,10 @@ public class GetTaskSubmissionsUseCase {
     }
 
     SubmissionResponse map(TaskSubmission s) {
+        return map(s, null);
+    }
+
+    SubmissionResponse map(TaskSubmission s, Employee viewer) {
         SubmissionResponse r = new SubmissionResponse();
         r.setId(s.getId());
         r.setTaskId(s.getTask().getId());
@@ -64,6 +92,14 @@ public class GetTaskSubmissionsUseCase {
             r.setReviewedBy(s.getReviewedBy().getFirstName() + " " + s.getReviewedBy().getLastName());
         r.setReviewComment(s.getReviewComment());
         r.setReviewedAt(s.getReviewedAt());
+        r.setQualityRating(s.getQualityRating());
+        r.setQualityScore(s.getQualityScore());
+        r.setRevisionNumber(s.getRevisionNo() != null ? s.getRevisionNo() : 1);
+        r.setAssignmentId(s.getAssignmentId());
+        r.setApprovedProgressSnapshot(s.getApprovedProgressSnapshot());
+        if (viewer != null && dailyReportService != null) {
+            r.setCanDelete(dailyReportService.canDeleteReport(viewer, s));
+        }
         return r;
     }
 }

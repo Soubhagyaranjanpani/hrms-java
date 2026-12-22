@@ -3,6 +3,7 @@ package com.hrms.task.infrastructure;
 
 
 import com.hrms.task.domain.PerformanceReview;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,6 +13,13 @@ import java.util.List;
 public interface PerformanceReviewRepository extends JpaRepository<PerformanceReview, Long> {
 
     List<PerformanceReview> findByIsDeletedFalse();
+
+    @Query("SELECT p FROM PerformanceReview p " +
+           "JOIN FETCH p.employee e " +
+           "LEFT JOIN FETCH e.department " +
+           "LEFT JOIN FETCH e.manager " +
+           "WHERE p.isDeleted = false OR p.isDeleted IS NULL")
+    List<PerformanceReview> findActiveWithEmployee();
 
     List<PerformanceReview> findByReviewCycleAndIsDeletedFalse(String reviewCycle);
 
@@ -37,8 +45,16 @@ public interface PerformanceReviewRepository extends JpaRepository<PerformanceRe
             COUNT(p),
             SUM(CASE WHEN p.status = 'Outstanding' THEN 1 ELSE 0 END)
         FROM PerformanceReview p
+        WHERE p.isDeleted = false OR p.isDeleted IS NULL
     """)
     Object[] aggregateStats();
+
+    @Query("SELECT p FROM PerformanceReview p " +
+           "JOIN FETCH p.employee e " +
+           "LEFT JOIN FETCH e.department " +
+           "WHERE (p.isDeleted = false OR p.isDeleted IS NULL) " +
+           "ORDER BY p.reviewedAt DESC NULLS LAST, p.id DESC")
+    List<PerformanceReview> findTopActiveOrderByReviewedAtDesc(Pageable pageable);
 
     // Top 3 performers
     List<PerformanceReview> findTop3ByOrderByRatingDesc();
@@ -47,8 +63,22 @@ public interface PerformanceReviewRepository extends JpaRepository<PerformanceRe
     @Query("""
         SELECT p.status, COUNT(p)
         FROM PerformanceReview p
+        WHERE p.isDeleted = false OR p.isDeleted IS NULL
         GROUP BY p.status
         ORDER BY AVG(p.rating) DESC
     """)
     List<Object[]> ratingDistribution();
+
+    @Query("SELECT p FROM PerformanceReview p " +
+           "JOIN FETCH p.employee e " +
+           "LEFT JOIN FETCH e.department " +
+           "WHERE e.id = :employeeId AND (p.isDeleted = false OR p.isDeleted IS NULL) " +
+           "ORDER BY p.reviewedAt DESC NULLS LAST, p.id DESC")
+    List<PerformanceReview> findActiveByEmployeeId(@Param("employeeId") Long employeeId);
+
+    @Query("SELECT p FROM PerformanceReview p " +
+           "WHERE p.employee.id = :employeeId AND p.reviewCycle = :reviewCycle " +
+           "AND (p.isDeleted = false OR p.isDeleted IS NULL)")
+    java.util.Optional<PerformanceReview> findActiveByEmployeeIdAndReviewCycle(
+            @Param("employeeId") Long employeeId, @Param("reviewCycle") String reviewCycle);
 }

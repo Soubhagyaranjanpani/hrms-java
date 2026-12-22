@@ -8,9 +8,13 @@ import com.hrms.maindashboard.dto.DashboardStatsResponse;
 import com.hrms.maindashboard.dto.DeptData;
 import com.hrms.payroll.domain.PayrollRecord;
 import com.hrms.payroll.infrastructure.PayrollRepository;
+import com.hrms.task.application.AccessScopeService;
 import com.hrms.task.domain.PerformanceReview;
+import com.hrms.task.domain.RoleType;
 import com.hrms.task.domain.Task;
+import com.hrms.task.domain.TaskActivityLog;
 import com.hrms.task.infrastructure.PerformanceReviewRepository;
+import com.hrms.task.infrastructure.TaskActivityLogRepository;
 import com.hrms.task.infrastructure.TaskRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +40,8 @@ public class GetDashboardStatsUseCase {
     private final PayrollRepository payrollRepo;
     private final PerformanceReviewRepository perfRepo;
     private final AIService aiService;
+    private final AccessScopeService accessScope;
+    private final TaskActivityLogRepository taskActivityRepo;
 
     @Transactional(readOnly = true)
     public DashboardStatsResponse execute(String principalEmail) {
@@ -94,43 +100,61 @@ public class GetDashboardStatsUseCase {
                 }).toList();
         r.setRecentEmployees(recentEmp);
 
-        // ── Task stats ─────────────────────────────────────────────────────
+        // ── Task stats (role-scoped) ──────────────────────────────────────
         List<Task> allTopLevelTasks = taskRepo.findByIsDeletedFalseAndParentTaskIsNull();
+        boolean isPrivilegedViewer = me != null && accessScope.isPrivileged(me);
+        RoleType viewerRole = me != null ? accessScope.roleOf(me) : RoleType.EMPLOYEE;
+        List<Task> scopedTopLevelTasks;
+        if (me == null) {
+            scopedTopLevelTasks = List.of();
+        } else if (isPrivilegedViewer) {
+            scopedTopLevelTasks = allTopLevelTasks;
+        } else if (viewerRole == RoleType.MANAGER) {
+            scopedTopLevelTasks = allTopLevelTasks.stream()
+                    .filter(t -> accessScope.canViewTask(me, t))
+                    .toList();
+        } else {
+            scopedTopLevelTasks = allTopLevelTasks.stream()
+                    .filter(t -> accessScope.isAssignedToTask(me, t))
+                    .toList();
+        }
 
         int totalT = 0, pendingT = 0, doneT = 0, draftT = 0, progressT = 0, reviewT = 0, overdueT = 0;
-        try {
-            Object[] agg = taskRepo.aggregateStats();
-            if (agg != null && agg.length == 1 && agg[0] instanceof Object[] nested) {
-                agg = nested;
+        if (isPrivilegedViewer) {
+            try {
+                Object[] agg = taskRepo.aggregateStats();
+                if (agg != null && agg.length == 1 && agg[0] instanceof Object[] nested) {
+                    agg = nested;
+                }
+                if (agg != null && agg.length >= 7) {
+                    totalT = safe(agg[0]);
+                    pendingT = safe(agg[1]);
+                    doneT = safe(agg[2]);
+                    draftT = safe(agg[3]);
+                    progressT = safe(agg[4]);
+                    reviewT = safe(agg[5]);
+                    overdueT = safe(agg[6]);
+                }
+            } catch (Exception ex) {
+                log.error("Dashboard aggregateStats() failed: {}", ex.getMessage());
             }
-            if (agg != null && agg.length >= 7) {
-                totalT = safe(agg[0]);
-                pendingT = safe(agg[1]);
-                doneT = safe(agg[2]);
-                draftT = safe(agg[3]);
-                progressT = safe(agg[4]);
-                reviewT = safe(agg[5]);
-                overdueT = safe(agg[6]);
-            }
-        } catch (Exception ex) {
-            log.error("Dashboard aggregateStats() failed: {}", ex.getMessage());
         }
 
         boolean allZero = pendingT == 0 && progressT == 0 && doneT == 0 && reviewT == 0 && draftT == 0;
-        if (allZero && !allTopLevelTasks.isEmpty()) {
-            totalT = allTopLevelTasks.size();
+        if ((!isPrivilegedViewer || allZero) && !scopedTopLevelTasks.isEmpty()) {
+            totalT = scopedTopLevelTasks.size();
             LocalDateTime now = LocalDateTime.now();
-            for (Task t : allTopLevelTasks) {
+            for (Task t : scopedTopLevelTasks) {
                 String st = t.getStatus() != null ? t.getStatus().name() : "";
                 switch (st) {
                     case "PENDING_APPROVAL" -> pendingT++;
                     case "IN_PROGRESS" -> progressT++;
                     case "COMPLETED" -> doneT++;
                     case "DRAFT" -> draftT++;
-                    case "IN_REVIEW" -> reviewT++;
+                    case "IN_REVIEW", "CHANGE_REQUESTED" -> reviewT++;
                 }
                 if (t.getDueDate() != null && t.getDueDate().isBefore(now)
-                        && !"COMPLETED".equals(st) && !"REJECTED".equals(st)) {
+                        && !"COMPLETED".equals(st) && !"REJECTED".equals(st) && !"DRAFT".equals(st)) {
                     overdueT++;
                 }
             }
@@ -145,8 +169,8 @@ public class GetDashboardStatsUseCase {
         r.setOverdueTasks(overdueT);
         r.setTaskCompletionRate(totalT > 0 ? Math.round(doneT * 1000.0 / totalT) / 10.0 : 0.0);
 
-        // Recent 5 tasks
-        List<DashboardStatsResponse.RecentTask> recentTasks = allTopLevelTasks.stream()
+        // Recent 5 tasks (role-scoped)
+        List<DashboardStatsResponse.RecentTask> recentTasks = scopedTopLevelTasks.stream()
                 .sorted(Comparator.comparing(
                         (Task t) -> t.getUpdatedAt() != null ? t.getUpdatedAt() : t.getCreatedAt(),
                         Comparator.nullsLast(Comparator.reverseOrder())))
@@ -166,14 +190,19 @@ public class GetDashboardStatsUseCase {
                 }).toList();
         r.setRecentTasks(recentTasks);
 
-        // ── Payroll stats ─────────────────────────────────────────────────
-        calculatePayrollStats(r, thisYM);
+        // ── Payroll stats (privileged Admin/HR org-wide only; scoped otherwise) ──
+        List<PayrollRecord> cachedPayroll = isPrivilegedViewer ? payrollRepo.findAll() : List.of();
+        if (isPrivilegedViewer) {
+            calculatePayrollStats(r, thisYM, cachedPayroll);
+        } else {
+            setDefaultPayrollValues(r);
+        }
 
-        // ── Performance stats ─────────────────────────────────────────────
-        calculatePerformanceStats(r);
+        // ── Performance stats (role-scoped) ───────────────────────────────
+        calculatePerformanceStats(r, me, isPrivilegedViewer, viewerRole);
 
         // ── REAL-TIME Activity feed ───────────────────────────────────────
-        r.setRecentActivity(buildRealTimeActivity());
+        r.setRecentActivity(buildRealTimeActivity(me, isPrivilegedViewer, viewerRole, allActive, cachedPayroll));
 
         // ── AI-POWERED Insight ────────────────────────────────────────────
         try {
@@ -218,13 +247,13 @@ public class GetDashboardStatsUseCase {
                 .collect(Collectors.toList());
     }
 
-    // ========== PAYROLL STATS - FIXED (Shows ALL months) ==========
-    private void calculatePayrollStats(DashboardStatsResponse r, String yearMonth) {
+    // ========== PAYROLL STATS - FIXED (Shows ALL months, privileged only) ==========
+    private void calculatePayrollStats(DashboardStatsResponse r, String yearMonth, List<PayrollRecord> rawPayroll) {
         try {
             String sixMonthsAgo = LocalDate.now().minusMonths(5)
                     .format(DateTimeFormatter.ofPattern("yyyy-MM"));
 
-            List<PayrollRecord> allRecords = payrollRepo.findAll().stream()
+            List<PayrollRecord> allRecords = (rawPayroll != null ? rawPayroll : List.<PayrollRecord>of()).stream()
                     .filter(pr -> pr.getIsDeleted() == null || !pr.getIsDeleted())
                     .filter(pr -> pr.getYearMonth() != null)
                     .filter(pr -> pr.getYearMonth().compareTo(sixMonthsAgo) >= 0)
@@ -328,10 +357,53 @@ public class GetDashboardStatsUseCase {
         }
     }
 
-    // ========== PERFORMANCE STATS ==========
-    private void calculatePerformanceStats(DashboardStatsResponse r) {
+    // ========== PERFORMANCE STATS (ROLE-SCOPED) ==========
+    private void calculatePerformanceStats(DashboardStatsResponse r, Employee viewer, boolean isPrivilegedViewer, RoleType viewerRole) {
+        if (!isPrivilegedViewer) {
+            List<PerformanceReview> scopedReviews = perfRepo.findActiveWithEmployee().stream()
+                    .filter(pr -> pr.getEmployee() != null && viewer != null && (
+                            accessScope.isSame(viewer, pr.getEmployee())
+                                    || (viewerRole == RoleType.MANAGER && accessScope.isManagerOf(viewer, pr.getEmployee()))
+                    ))
+                    .toList();
+            double sum = 0.0;
+            int cnt = 0;
+            int out = 0;
+            for (PerformanceReview pr : scopedReviews) {
+                if (pr.getRating() != null) {
+                    sum += pr.getRating();
+                    cnt++;
+                    if (pr.getRating() >= 4.5) out++;
+                }
+            }
+            r.setAvgPerformanceRating(cnt > 0 ? Math.round((sum / cnt) * 10.0) / 10.0 : 0.0);
+            r.setPerformanceReviewsDone(scopedReviews.size());
+            r.setTotalReviewsThisQuarter(scopedReviews.size());
+            r.setOutstandingEmployees(out);
+
+            List<DashboardStatsResponse.TopPerformer> top = scopedReviews.stream()
+                    .filter(pr -> pr.getRating() != null)
+                    .sorted(Comparator.comparing(PerformanceReview::getRating, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .limit(3)
+                    .map(perf -> {
+                        DashboardStatsResponse.TopPerformer tp = new DashboardStatsResponse.TopPerformer();
+                        tp.setEmployeeName(clean(perf.getEmployee().getFirstName() + " " + perf.getEmployee().getLastName()));
+                        tp.setDepartment(perf.getEmployee().getDepartment() != null ? perf.getEmployee().getDepartment().getName() : "");
+                        tp.setRating(perf.getRating());
+                        tp.setBadge(ratingBadge(perf.getRating()));
+                        tp.setReviewDate(perf.getReviewedAt() != null ? perf.getReviewedAt().toLocalDate() : null);
+                        return tp;
+                    }).toList();
+            for (int i = 0; i < top.size(); i++) top.get(i).setRank(i + 1);
+            r.setTopPerformers(top);
+            r.setRatingDistribution(new ArrayList<>());
+            return;
+        }
         try {
             Object[] pa = perfRepo.aggregateStats();
+            if (pa != null && pa.length == 1 && pa[0] instanceof Object[] nested) {
+                pa = nested;
+            }
             if (pa != null && pa.length >= 4) {
                 r.setAvgPerformanceRating(safeD(pa[0]));
                 r.setPerformanceReviewsDone(safe(pa[1]));
@@ -352,9 +424,9 @@ public class GetDashboardStatsUseCase {
 
         // Top performers
         try {
-            List<PerformanceReview> recentReviews = perfRepo.findAll(
-                    PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "reviewedAt"))
-            ).getContent();
+            List<PerformanceReview> recentReviews = perfRepo.findTopActiveOrderByReviewedAtDesc(
+                    PageRequest.of(0, 10)
+            );
 
             List<DashboardStatsResponse.TopPerformer> top = new ArrayList<>();
             Set<Long> seenEmployees = new HashSet<>();
@@ -402,60 +474,131 @@ public class GetDashboardStatsUseCase {
         }
     }
 
-    // ========== REAL-TIME ACTIVITY - FIXED SORTING ==========
-    private List<DashboardStatsResponse.ActivityItem> buildRealTimeActivity() {
+    // ========== REAL-TIME ACTIVITY - FIXED SORTING & DELETE SYNC ==========
+    private List<DashboardStatsResponse.ActivityItem> buildRealTimeActivity(
+            Employee viewer,
+            boolean isPrivilegedViewer,
+            RoleType viewerRole,
+            List<Employee> allActiveEmployees,
+            List<PayrollRecord> cachedPayroll) {
         List<DashboardStatsResponse.ActivityItem> activities = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime sevenDaysAgo = now.minusDays(7);
 
-        // 1. Recent Employee Joins
-        try {
-            List<Employee> recentJoins = empRepo.findByIsActiveTrueAndIsDeletedFalse().stream()
-                    .filter(e -> e.getJoiningDate() != null)
-                    .filter(e -> e.getJoiningDate().isAfter(sevenDaysAgo.toLocalDate()))
-                    .sorted(Comparator.comparing(Employee::getJoiningDate).reversed())
-                    .limit(5)
-                    .toList();
+        // 1. Recent Employee Joins (visible to privileged/managers)
+        if (isPrivilegedViewer) {
+            try {
+                List<Employee> recentJoins = (allActiveEmployees != null ? allActiveEmployees : List.<Employee>of()).stream()
+                        .filter(e -> e.getJoiningDate() != null)
+                        .filter(e -> e.getJoiningDate().isAfter(sevenDaysAgo.toLocalDate()))
+                        .sorted(Comparator.comparing(Employee::getJoiningDate).reversed())
+                        .limit(5)
+                        .toList();
 
-            for (Employee e : recentJoins) {
-                DashboardStatsResponse.ActivityItem a = new DashboardStatsResponse.ActivityItem();
-                a.setModule("EMPLOYEE");
-                a.setType("create");
-                a.setAction(clean(e.getFirstName() + " " + e.getLastName()) + " joined as " +
-                        (e.getRole() != null ? e.getRole().getName() : "Employee"));
-                a.setActor("HR System");
-                a.setTimestamp(formatTimeAgo(e.getJoiningDate().atStartOfDay()));
-                activities.add(a);
+                for (Employee e : recentJoins) {
+                    DashboardStatsResponse.ActivityItem a = new DashboardStatsResponse.ActivityItem();
+                    a.setModule("EMPLOYEE");
+                    a.setType("create");
+                    a.setAction(clean(e.getFirstName() + " " + e.getLastName()) + " joined as " +
+                            (e.getRole() != null ? e.getRole().getName() : "Employee"));
+                    a.setActor("HR System");
+                    LocalDateTime joinDt = e.getJoiningDate().atStartOfDay();
+                    a.setActivityTime(joinDt);
+                    a.setTimestamp(formatTimeAgo(joinDt));
+                    activities.add(a);
+                }
+            } catch (Exception e) {
+                log.error("Error fetching recent employee joins: {}", e.getMessage());
             }
-        } catch (Exception e) {
-            log.error("Error fetching recent employee joins: {}", e.getMessage());
         }
 
-        // 2. Recent Task Updates
+        // 2. Recent Task Activity Logs (includes CREATE, UPDATE, COMPLETE, TASK_DELETED, TASK_RESTORED)
+        boolean addedTaskLogs = false;
         try {
-            List<Task> recentTaskUpdates = taskRepo.findByIsDeletedFalse().stream()
-                    .filter(t -> t.getUpdatedAt() != null && t.getUpdatedAt().isAfter(sevenDaysAgo))
-                    .sorted(Comparator.comparing(Task::getUpdatedAt).reversed())
-                    .limit(5)
-                    .toList();
+            List<TaskActivityLog> recentLogs = taskActivityRepo.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(0, 20));
+            Set<Long> taskIds = recentLogs.stream()
+                    .map(TaskActivityLog::getTaskId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            Map<Long, Task> tasksById = new HashMap<>();
+            if (!taskIds.isEmpty()) {
+                taskRepo.findAllById(taskIds).forEach(t -> tasksById.put(t.getId(), t));
+            }
 
-            for (Task t : recentTaskUpdates) {
+            int added = 0;
+            for (TaskActivityLog logItem : recentLogs) {
+                if (added >= 6) break;
+                Task t = tasksById.get(logItem.getTaskId());
+                if (viewer == null) continue;
+                if (!isPrivilegedViewer && t != null) {
+                    boolean allowed = viewerRole == RoleType.MANAGER
+                            ? (accessScope.canViewTask(viewer, t)
+                                || (Boolean.TRUE.equals(t.getIsDeleted()) && accessScope.isSame(viewer, t.getDeletedBy())))
+                            : (accessScope.isAssignedToTask(viewer, t)
+                                || (Boolean.TRUE.equals(t.getIsDeleted()) && accessScope.isSame(viewer, t.getDeletedBy())));
+                    if (!allowed) continue;
+                } else if (!isPrivilegedViewer) {
+                    continue;
+                }
+
+                String actType = logItem.getActionType() != null ? logItem.getActionType() : logItem.getAction();
+                String uiType = "update";
+                if ("TASK_DELETED".equals(actType)) {
+                    uiType = "delete";
+                } else if ("TASK_CREATED".equals(actType) || "TASK_RESTORED".equals(actType)) {
+                    uiType = "create";
+                } else if ("TASK_COMPLETED".equals(actType)
+                        || ("STATUS_CHANGED".equals(actType) && "COMPLETED".equals(logItem.getNewValue()))) {
+                    uiType = "complete";
+                }
+
                 DashboardStatsResponse.ActivityItem a = new DashboardStatsResponse.ActivityItem();
                 a.setModule("TASK");
-                a.setType("update");
-                String statusText = t.getStatus() != null ? t.getStatus().name().toLowerCase().replace("_", " ") : "updated";
-                a.setAction("Task \"" + truncate(t.getTitle()) + "\" marked as " + statusText);
-                a.setActor(t.getAssignedTo() != null ? clean(t.getAssignedTo().getFirstName()) : "System");
-                a.setTimestamp(formatTimeAgo(t.getUpdatedAt()));
+                a.setType(uiType);
+                a.setReferenceId(logItem.getTaskId());
+                a.setAction(logItem.getDescription() != null ? logItem.getDescription() : actType);
+                a.setActor(logItem.getActorName() != null ? clean(logItem.getActorName()) : "System");
+                a.setActivityTime(logItem.getCreatedAt());
+                a.setTimestamp(formatTimeAgo(logItem.getCreatedAt()));
                 activities.add(a);
+                added++;
+                addedTaskLogs = true;
             }
         } catch (Exception e) {
-            log.error("Error fetching recent task updates: {}", e.getMessage());
+            log.error("Error fetching task activity logs: {}", e.getMessage());
         }
 
-        // 3. Recent Payroll - FIXED: null check on getCreatedAt()
-        try {
-            List<PayrollRecord> allPayroll = payrollRepo.findAll();
+        if (!addedTaskLogs) {
+            try {
+                List<Task> recentTaskUpdates = taskRepo.findByIsDeletedFalse().stream()
+                        .filter(t -> viewer != null && (isPrivilegedViewer
+                                || (viewerRole == RoleType.MANAGER ? accessScope.canViewTask(viewer, t) : accessScope.isAssignedToTask(viewer, t))))
+                        .filter(t -> t.getUpdatedAt() != null && t.getUpdatedAt().isAfter(sevenDaysAgo))
+                        .sorted(Comparator.comparing(Task::getUpdatedAt).reversed())
+                        .limit(5)
+                        .toList();
+
+                for (Task t : recentTaskUpdates) {
+                    DashboardStatsResponse.ActivityItem a = new DashboardStatsResponse.ActivityItem();
+                    a.setModule("TASK");
+                    a.setType("update");
+                    a.setReferenceId(t.getId());
+                    String statusText = t.getStatus() != null ? t.getStatus().name().toLowerCase().replace("_", " ") : "updated";
+                    a.setAction("Task \"" + truncate(t.getTitle()) + "\" marked as " + statusText);
+                    a.setActor(t.getAssignedTo() != null ? clean(t.getAssignedTo().getFirstName()) : "System");
+                    a.setActivityTime(t.getUpdatedAt());
+                    a.setTimestamp(formatTimeAgo(t.getUpdatedAt()));
+                    activities.add(a);
+                }
+            } catch (Exception e) {
+                log.error("Error fetching recent task updates: {}", e.getMessage());
+            }
+        }
+
+        // 3. Recent Payroll (Privileged Admin/HR only)
+        if (isPrivilegedViewer) {
+            try {
+                List<PayrollRecord> allPayroll = cachedPayroll != null ? cachedPayroll : List.of();
             List<PayrollRecord> recentPayroll = allPayroll.stream()
                     .filter(pr -> pr.getCreatedAt() != null)
                     .filter(pr -> pr.getCreatedAt().isAfter(sevenDaysAgo))
@@ -490,19 +633,25 @@ public class GetDashboardStatsUseCase {
 
                 a.setAction(action);
                 a.setActor(pr.getProcessedBy() != null ? pr.getProcessedBy() : "Payroll Admin");
+                a.setActivityTime(pr.getCreatedAt());
                 a.setTimestamp(formatTimeAgo(pr.getCreatedAt()));
                 activities.add(a);
             }
         } catch (Exception e) {
             log.error("Error fetching recent payroll: {}", e.getMessage());
         }
+        }
 
-        // 4. Recent Performance Reviews
+        // 4. Recent Performance Reviews (Role-scoped)
         try {
-            List<PerformanceReview> recentReviews = perfRepo.findAll(
-                            PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "reviewedAt"))
-                    ).getContent().stream()
+            List<PerformanceReview> recentReviews = perfRepo.findTopActiveOrderByReviewedAtDesc(
+                            PageRequest.of(0, 10)
+                    ).stream()
                     .filter(pr -> pr.getReviewedAt() != null && pr.getReviewedAt().isAfter(sevenDaysAgo))
+                    .filter(pr -> isPrivilegedViewer || (viewer != null && pr.getEmployee() != null && (
+                            accessScope.isSame(viewer, pr.getEmployee())
+                                    || (viewerRole == RoleType.MANAGER && accessScope.isManagerOf(viewer, pr.getEmployee()))
+                    )))
                     .limit(5)
                     .toList();
 
@@ -515,6 +664,7 @@ public class GetDashboardStatsUseCase {
                 String badge = ratingBadge(pr.getRating());
                 a.setAction(empName + " received " + badge + " rating (" + pr.getRating() + "/5)");
                 a.setActor("Manager");
+                a.setActivityTime(pr.getReviewedAt());
                 a.setTimestamp(formatTimeAgo(pr.getReviewedAt()));
                 activities.add(a);
             }

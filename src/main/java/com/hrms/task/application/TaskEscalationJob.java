@@ -8,9 +8,12 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -22,31 +25,35 @@ public class TaskEscalationJob {
 
     // runs every hour
     @Scheduled(cron = "0 0 * * * *")
+    @Transactional
     public void run() {
 
         List<Task> overdueTasks = taskRepo.findOverdueTasks();
+        if (overdueTasks.isEmpty()) {
+            return;
+        }
 
-        log.info("Escalation job running — {} overdue tasks found", overdueTasks.size());
+        Set<Long> alreadyPendingTaskIds = escalationRepo.findTaskIdsByStatus("PENDING");
+        LocalDateTime now = LocalDateTime.now();
+        List<TaskEscalation> toCreate = new ArrayList<>();
 
         for (Task t : overdueTasks) {
-
-            // skip if already has a pending escalation
-            boolean alreadyEscalated = escalationRepo.findByTask(t)
-                    .stream()
-                    .anyMatch(e -> "PENDING".equals(e.getStatus()));
-
-            if (alreadyEscalated) continue;
-
+            if (t.getId() == null || alreadyPendingTaskIds.contains(t.getId())) {
+                continue;
+            }
             TaskEscalation escalation = new TaskEscalation();
             escalation.setTask(t);
             escalation.setLevel(1);
             escalation.setEscalatedTo(t.getAssignedBy()); // escalate to manager (creator)
-            escalation.setTriggeredAt(LocalDateTime.now());
+            escalation.setTriggeredAt(now);
             escalation.setStatus("PENDING");
-
-            escalationRepo.save(escalation);
-
-            log.info("Escalation created for task id={} title={}", t.getId(), t.getTitle());
+            toCreate.add(escalation);
         }
+
+        if (!toCreate.isEmpty()) {
+            escalationRepo.saveAll(toCreate);
+        }
+        log.info("Escalation job complete — {} overdue tasks checked, {} new escalations created",
+                overdueTasks.size(), toCreate.size());
     }
 }

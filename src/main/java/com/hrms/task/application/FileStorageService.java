@@ -151,6 +151,20 @@ public class FileStorageService {
         }
     }
 
+    public void deleteQuietly(String relativePath) {
+        if (!StringUtils.hasText(relativePath)) return;
+        try {
+            Path p = root.resolve(relativePath).normalize();
+            if (!p.startsWith(root)) {
+                log.warn("Refusing to delete path outside task proof root: {}", relativePath);
+                return;
+            }
+            Files.deleteIfExists(p);
+        } catch (Exception e) {
+            log.warn("Failed to delete proof file {}: {}", relativePath, e.getMessage());
+        }
+    }
+
     private ResponseStatusException bad(String message) {
         return new ResponseStatusException(
                 HttpStatus.BAD_REQUEST, message

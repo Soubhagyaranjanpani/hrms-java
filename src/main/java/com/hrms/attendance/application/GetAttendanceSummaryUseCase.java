@@ -66,12 +66,23 @@ public class GetAttendanceSummaryUseCase {
         }
 
         AttendanceSummaryResponse res = new AttendanceSummaryResponse();
+        res.setTotalCalendarDays(start.lengthOfMonth());
         double totalHours = 0.0;
+        double totalOvertime = 0.0;
 
         for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
             Attendance att = attendanceByDate.get(d);
             if (att != null && att.getWorkingHours() != null && att.getWorkingHours() > 0) {
                 totalHours += att.getWorkingHours();
+            }
+            if (att != null && att.getOvertimeHours() != null && att.getOvertimeHours() > 0) {
+                totalOvertime += att.getOvertimeHours();
+            }
+            if (att != null && Boolean.TRUE.equals(att.getIsLate())) {
+                res.setLateArrivals(res.getLateArrivals() + 1);
+            }
+            if (att != null && Boolean.TRUE.equals(att.getIsEarlyExit())) {
+                res.setEarlyExits(res.getEarlyExits() + 1);
             }
 
             if (emp.getJoiningDate() != null && d.isBefore(emp.getJoiningDate())) {
@@ -80,7 +91,20 @@ public class GetAttendanceSummaryUseCase {
 
             boolean isHoliday = holidays.contains(d);
             boolean isWeeklyOff = calendarSupport.isWeeklyOff(d, activePolicy, emp);
+            boolean hasApprovedClientSite = !d.isAfter(today) && approvedClientSiteDates.contains(d);
             Leave leave = leaveByDate.get(d);
+
+            if (isHoliday) {
+                res.setHolidays(res.getHolidays() + 1);
+            } else if (isWeeklyOff) {
+                // Overlapping holiday + weekly off is counted once (holiday takes precedence)
+                res.setWeeklyOffs(res.getWeeklyOffs() + 1);
+            } else {
+                res.setWorkingDays(res.getWorkingDays() + 1);
+                if (!d.isAfter(today)) {
+                    res.setElapsedWorkingDays(res.getElapsedWorkingDays() + 1);
+                }
+            }
 
             if (leave != null) {
                 if (!calendarSupport.isHalfDayLeave(leave)) {
@@ -99,9 +123,13 @@ public class GetAttendanceSummaryUseCase {
             }
 
             if (isHoliday || isWeeklyOff) {
-                if (att != null && att.getCheckIn() != null && att.getStatus() != null) {
+                if (hasApprovedClientSite) {
+                    res.setPresentDays(res.getPresentDays() + 1);
+                    res.setClientSitePresentDays(res.getClientSitePresentDays() + 1);
+                } else if (att != null && att.getCheckIn() != null && att.getStatus() != null) {
                     if (att.getStatus() == AttendanceStatus.PRESENT) {
                         res.setPresentDays(res.getPresentDays() + 1);
+                        res.setRegularPresentDays(res.getRegularPresentDays() + 1);
                     } else if (att.getStatus() == AttendanceStatus.HALF_DAY) {
                         res.setHalfDays(res.getHalfDays() + 1);
                     }
@@ -109,19 +137,23 @@ public class GetAttendanceSummaryUseCase {
                 continue;
             }
 
+            if (hasApprovedClientSite) {
+                res.setPresentDays(res.getPresentDays() + 1);
+                res.setClientSitePresentDays(res.getClientSitePresentDays() + 1);
+                continue;
+            }
+
             if (att != null && att.getStatus() != null && att.getStatus() != AttendanceStatus.ABSENT) {
                 switch (att.getStatus()) {
-                    case PRESENT -> res.setPresentDays(res.getPresentDays() + 1);
+                    case PRESENT -> {
+                        res.setPresentDays(res.getPresentDays() + 1);
+                        res.setRegularPresentDays(res.getRegularPresentDays() + 1);
+                    }
                     case HALF_DAY -> res.setHalfDays(res.getHalfDays() + 1);
                     case LEAVE -> res.setLeaveDays(res.getLeaveDays() + 1);
                     default -> {
                     }
                 }
-                continue;
-            }
-
-            if (!d.isAfter(today) && approvedClientSiteDates.contains(d)) {
-                res.setPresentDays(res.getPresentDays() + 1);
                 continue;
             }
 
@@ -132,6 +164,14 @@ public class GetAttendanceSummaryUseCase {
         }
 
         res.setTotalWorkingHours(Math.round(totalHours * 100.0) / 100.0);
+        res.setOvertimeHours(Math.round(totalOvertime * 100.0) / 100.0);
+        if (res.getElapsedWorkingDays() > 0) {
+            double weightedPresent = res.getPresentDays() + (res.getHalfDays() * 0.5);
+            double pct = (weightedPresent / res.getElapsedWorkingDays()) * 100.0;
+            res.setAttendancePercentage(Math.round(pct * 100.0) / 100.0);
+        } else {
+            res.setAttendancePercentage(0.0);
+        }
         return res;
     }
 

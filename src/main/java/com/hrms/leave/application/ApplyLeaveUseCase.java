@@ -42,6 +42,7 @@ public class ApplyLeaveUseCase {
     private final ApproverResolver approverResolver;
     private final AuditLogService auditLogService;
     private final LeavePolicyEngine policyEngine;
+    private final LeaveScopeHelper scopeHelper;
 
     @Transactional
     public String execute(LeaveApplyRequest request, Principal principal) {
@@ -151,19 +152,25 @@ public class ApplyLeaveUseCase {
         leave.setCreatedAt(LocalDateTime.now());
         leave.setIsDeleted(false);
 
+        ApprovalRoleType level1Role = scopeHelper.isManager(employee)
+                ? ApprovalRoleType.HR
+                : ApprovalRoleType.MANAGER;
+
         List<LeaveApprovalConfig> configs =
                 configRepo.findByLeaveTypeAndIsActiveTrueOrderByLevelAsc(leaveType);
         LeaveApprovalConfig level1Config = configs.stream()
                 .filter(c -> c != null && Integer.valueOf(1).equals(c.getLevel())
-                        && c.getRoleType() == ApprovalRoleType.MANAGER)
+                        && c.getRoleType() == level1Role)
                 .findFirst()
-                .orElseGet(() -> defaultLevel1Config(leaveType));
+                .orElseGet(() -> defaultLevel1Config(leaveType, level1Role));
 
         Employee firstApprover = approverResolver.resolveNextApprover(leave, level1Config);
         if (firstApprover == null) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "No reporting manager or Level 1 approver is assigned to your profile");
+                    level1Role == ApprovalRoleType.HR
+                            ? "No HR reviewer is assigned to approve your leave request"
+                            : "No reporting manager or Level 1 approver is assigned to your profile");
         }
 
         leave.setCurrentApprovalLevel(level1Config.getLevel());
@@ -184,11 +191,11 @@ public class ApplyLeaveUseCase {
         return "Leave applied successfully";
     }
 
-    private LeaveApprovalConfig defaultLevel1Config(LeaveType leaveType) {
+    private LeaveApprovalConfig defaultLevel1Config(LeaveType leaveType, ApprovalRoleType roleType) {
         LeaveApprovalConfig config = new LeaveApprovalConfig();
         config.setLeaveType(leaveType);
         config.setLevel(1);
-        config.setRoleType(ApprovalRoleType.MANAGER);
+        config.setRoleType(roleType);
         config.setIsActive(true);
         return config;
     }

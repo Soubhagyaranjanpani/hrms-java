@@ -22,7 +22,18 @@ public enum RoleType {
         };
     }
 
+    /** Organization-wide read scope (Admin and HR). */
     public boolean isPrivileged() {
         return this == ADMIN || this == HR;
+    }
+
+    /** Strictly read-only oversight role for task management. */
+    public boolean isReadOnly() {
+        return this == HR;
+    }
+
+    /** Roles permitted to create/assign/edit/review/delete tasks. */
+    public boolean canManageTasks() {
+        return this == ADMIN || this == MANAGER;
     }
 }

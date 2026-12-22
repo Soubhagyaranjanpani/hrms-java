@@ -1,7 +1,5 @@
 package com.hrms.task.dto;
 
-
-
 import lombok.Getter;
 import lombok.Setter;
 
@@ -9,8 +7,19 @@ import lombok.Setter;
 @Setter
 public class PerformanceStatsResponse {
 
-    private Double avgRating;            // 4.3
-    private Integer completedReviews;    // 124
-    private Integer goalAchievementPct;  // 87
-    private Integer outstandingCount;    // employees with rating >= 4.5
+    private Double avgRating;
+    private Integer completedReviews;
+    private Integer goalAchievementPct;
+    private Integer outstandingCount;
+
+    // Real task-integrated summary metrics
+    private Boolean hasEvaluationData;
+    private Double avgCompletionRate;
+    private Double avgOnTimeDeliveryRate;
+    private Double avgApprovedProgress;
+    private Double avgReportApprovalRate;
+    private Double avgReportingConsistencyRate;
+    private Integer totalEligibleTasks;
+    private Integer totalCompletedTasks;
+    private Integer totalOverdueTasks;
 }

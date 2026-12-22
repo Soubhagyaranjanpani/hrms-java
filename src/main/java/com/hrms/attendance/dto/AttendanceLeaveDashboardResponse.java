@@ -15,4 +15,6 @@ public class AttendanceLeaveDashboardResponse {
     private String leaveType; // optional
 
     private Double workingHours;
+
+    private Boolean onSite;
 }
